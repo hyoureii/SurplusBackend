@@ -130,8 +130,8 @@ The actions for user and session resource defined below are the additinal ones.
     - `update:me`: for audit purposes, it will still only guarded by account ownership
 - `session`:
     - `revoke:me`: for audit purposes, it will still only guarded by account ownership
-- `discountListing` and `donationListing`:
-    - `browse`: everyone can browser discount listing, but only verifiedRecipient will be able to browse donations
+- `discountlisting` and `donationlisting`:
+    - `browse`: everyone can browse both discount and donation listings
     - `create`: only donorPartner can add new listings
     - `update`: only donorPartner that own the listing can update
     - `close`: only donorPartner that own the listing can close
@@ -143,7 +143,6 @@ The actions for user and session resource defined below are the additinal ones.
     - `read:partner`: for donorPartner to see incoming order for their own listings
     - `create:discount`: everyone can order
     - `create:donation`: only verifiedRecipient can claim donations
-    - `confirmpayment`: 
     - `cancel`: both the user that ordered and the partner that owns the listing can cancel
     - `validate`: only donorPartner that own the listing can validate the pin
     - `unlock`: only admin can unlock locked pin attempts
@@ -190,6 +189,15 @@ The actions for user and session resource defined below are the additinal ones.
     - `read:me`: only donorPartner can view CSR report of their business
 - `audit`:
     - `read`: only admin can read audit logs
+
+#### 1.2.3 Implementation decisions
+
+- The access control and all five roles live in `src/lib/access-control.ts`, built with `createAccessControl` from `better-auth/plugins/access` and seeded with the admin default statements from `better-auth/plugins/admin/access`
+- The `user` resource gains `read:me` and `update:me`, the `session` resource gains `revoke:me`
+- Roles are standalone. Each role carries every permission that role has, with no reliance on stacking with the `user` role
+- The admin plugin's `roles` option replaces its defaults, so all five roles are defined explicitly
+- The `admin` role authorizes every action of every resource
+- The admin plugin adds `role`, `banned`, `banReason` and `banExpires` columns to the user table and `impersonatedBy` to the session table
 
 ### 1.3 Auth Gates
 
