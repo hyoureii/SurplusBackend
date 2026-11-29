@@ -13,6 +13,7 @@ export const session = sqliteTable("session", {
     userId: text("user_id")
         .notNull()
         .references(() => user.id, { onDelete: "cascade" }),
+    impersonatedBy: text("impersonated_by"),
 });
 
 export const sessionInsertSchema = z.object({
@@ -24,4 +25,5 @@ export const sessionInsertSchema = z.object({
     ipAddress: z.string().nullish(),
     userAgent: z.string().nullish(),
     userId: z.string(),
+    impersonatedBy: z.string().nullish(),
 });

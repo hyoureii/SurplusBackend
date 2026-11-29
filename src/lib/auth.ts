@@ -1,11 +1,13 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { admin } from "better-auth/plugins/admin";
 import { bearer } from "better-auth/plugins/bearer";
 import { createDb } from "@/db/db";
 import { account } from "@/db/schemas/account";
 import { session } from "@/db/schemas/session";
 import { user } from "@/db/schemas/user";
 import { verification } from "@/db/schemas/verification";
+import { accessControl, roles } from "@/lib/access-control";
 import type { Env } from "@/lib/env";
 
 export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
@@ -22,6 +24,6 @@ export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
                 clientSecret: env.GOOGLE_CLIENT_SECRET,
             },
         },
-        plugins: [bearer()],
+        plugins: [bearer(), admin({ ac: accessControl, roles })],
     });
 }

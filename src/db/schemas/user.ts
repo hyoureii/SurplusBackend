@@ -7,6 +7,10 @@ export const user = sqliteTable("user", {
     email: text("email").notNull().unique(),
     emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
     image: text("image"),
+    role: text("role"),
+    banned: integer("banned", { mode: "boolean" }).notNull().default(false),
+    banReason: text("ban_reason"),
+    banExpires: integer("ban_expires", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
@@ -17,6 +21,10 @@ export const userInsertSchema = z.object({
     email: z.email(),
     emailVerified: z.boolean(),
     image: z.string().nullish(),
+    role: z.string().nullish(),
+    banned: z.boolean().default(false),
+    banReason: z.string().nullish(),
+    banExpires: z.date().nullish(),
     createdAt: z.date(),
     updatedAt: z.date(),
 });
