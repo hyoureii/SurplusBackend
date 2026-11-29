@@ -8,7 +8,7 @@ import { session } from "@/db/schemas/session";
 import { user } from "@/db/schemas/user";
 import { verification } from "@/db/schemas/verification";
 import { accessControl, roles } from "@/lib/access-control";
-import type { Env } from "@/lib/env";
+import { parseEnv, type Env } from "@/lib/env";
 
 export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
     return betterAuth({
@@ -26,4 +26,8 @@ export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
         },
         plugins: [bearer(), admin({ ac: accessControl, roles })],
     });
+}
+
+export function createAuthFromBindings(bindings: CloudflareBindings) {
+    return createAuth(parseEnv(bindings), createDb(bindings.DB));
 }
