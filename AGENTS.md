@@ -7,4 +7,5 @@
 
 ## Files Editing
 
-- Always run `bun run lint` and `bun run test` (not `bun test`!) after making a change and make sure there are no linting errors nor testing fails.
+- Always run `bun check`, `bun run lint`, `bun run format` and `bun run test` (not `bun test`!) after making a change and make sure there are no linting errors nor testing fails.
+- **Dont** ever use comments, unless its already in the file

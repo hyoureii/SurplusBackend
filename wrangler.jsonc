@@ -4,6 +4,14 @@
     "main": "src/index.ts",
     "compatibility_date": "2026-11-26",
     "send_metrics": false,
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "surplus-db",
+            "database_id": "local",
+            "migrations_dir": "src/db/migrations"
+        }
+    ]
     // "compatibility_flags": [
     //   "nodejs_compat"
     // ],

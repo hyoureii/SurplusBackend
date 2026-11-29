@@ -8,7 +8,8 @@
         "lint:fix": "oxlint --fix",
         "format": "oxfmt",
         "format:check": "oxfmt --check",
-        "cf-typegen": "wrangler types --env-interface CloudflareBindings"
+        "cf-typegen": "wrangler types --env-interface CloudflareBindings",
+        "test": "vitest run"
     },
     "dependencies": {
         "better-auth": "^1.7.28",
@@ -23,6 +24,7 @@
         "drizzle-kit": "^1.0.0-rc.6",
         "oxfmt": "^0.80.0",
         "oxlint": "^1.95.0",
+        "vitest": "^5.1.2",
         "wrangler": "^4.110.0"
     },
     "trustedDependencies": [

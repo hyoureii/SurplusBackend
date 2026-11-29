@@ -1,5 +1,14 @@
 {
     "$schema": "./node_modules/oxfmt/configuration_schema.json",
-    "ignorePatterns": ["*.md"],
-    "tabWidth": 4
+    "ignorePatterns": ["*.md", "worker-configuration.d.ts"],
+    "tabWidth": 4,
+    "trailingComma": "all",
+    "overrides": [
+        {
+            "files": ["drizzle.config.ts", "vitest.config.ts", "wrangler.jsonc", "tsconfig.json"],
+            "options": {
+                "trailingComma": "none"
+            }
+        }
+    ]
 }

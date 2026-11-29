@@ -12,6 +12,7 @@ Marketplace app for perishables and also for helping distributing them as donati
 ### 0.1 Tech Stack
 
 - This project will be using **Hono** as it will be deployed on Cloudflare Workers.
+    - Cloudlare Workers documentation can be found [here](https://developers.cloudflare.com/workers/llms.txt)
 - **Drizzle** will be the ORM.
 - **Vitest** with `@cloudflare/vitest-plugin` will be used for testing purposes instead of bun's as it will run the test on the worker runtime rather than bun runtime.
 - **Better Auth** will handle most auth, will customize it a bit with custom roles.
