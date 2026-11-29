@@ -1,19 +1,32 @@
 {
-  "name": "SurplusBackend",
-  "type": "module",
-  "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy --minify",
-    "cf-typegen": "wrangler types --env-interface CloudflareBindings"
-  },
-  "dependencies": {
-    "hono": "^4.13.16"
-  },
-  "devDependencies": {
-    "wrangler": "^4.110.0"
-  },
-  "trustedDependencies": [
-    "esbuild",
-    "workerd"
-  ]
+    "name": "SurplusBackend",
+    "type": "module",
+    "scripts": {
+        "dev": "wrangler dev",
+        "deploy": "wrangler deploy --minify",
+        "lint": "oxlint",
+        "lint:fix": "oxlint --fix",
+        "format": "oxfmt",
+        "format:check": "oxfmt --check",
+        "cf-typegen": "wrangler types --env-interface CloudflareBindings"
+    },
+    "dependencies": {
+        "better-auth": "^1.7.28",
+        "drizzle-orm": "^1.0.0-rc.6",
+        "hono": "^4.13.16",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "@cloudflare/vitest-plugin": "^1.10.0",
+        "@cloudflare/workers-types": "^5.20261129.1",
+        "@types/bun": "^1.4.5",
+        "drizzle-kit": "^1.0.0-rc.6",
+        "oxfmt": "^0.80.0",
+        "oxlint": "^1.95.0",
+        "wrangler": "^4.110.0"
+    },
+    "trustedDependencies": [
+        "esbuild",
+        "workerd"
+    ]
 }
