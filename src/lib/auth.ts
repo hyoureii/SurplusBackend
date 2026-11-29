@@ -1,1 +1,27 @@
-export {};
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { bearer } from "better-auth/plugins/bearer";
+import { createDb } from "@/db/db";
+import { account } from "@/db/schemas/account";
+import { session } from "@/db/schemas/session";
+import { user } from "@/db/schemas/user";
+import { verification } from "@/db/schemas/verification";
+import type { Env } from "@/lib/env";
+
+export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
+    return betterAuth({
+        secret: env.BETTER_AUTH_SECRET,
+        baseURL: env.BETTER_AUTH_URL,
+        database: drizzleAdapter(db, {
+            provider: "sqlite",
+            schema: { user, session, account, verification },
+        }),
+        socialProviders: {
+            google: {
+                clientId: env.GOOGLE_CLIENT_ID,
+                clientSecret: env.GOOGLE_CLIENT_SECRET,
+            },
+        },
+        plugins: [bearer()],
+    });
+}

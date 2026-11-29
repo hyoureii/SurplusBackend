@@ -20,6 +20,7 @@ Marketplace app for perishables and also for helping distributing them as donati
 - **Midtrans** will be used as the payment gateway as this app will mainly used in Indonesia.
 - **Oxlint** will be used as the linter.
 - **Oxfmt** will be used as the formatter.
+- **Bun** will be the package manager and script runner.
 
 The front end of this app is a **Flutter** mobile app so every communications or data transfers are done via REST, no rpc nor special client side of the packages used here in the backend can be used.
 
@@ -38,9 +39,10 @@ root/
         - auth.ts: where the **Better Auth** instance gonna live
         - env.ts: where environment variable validation using **Zod** will be done
 - scripts/: contains all scripts used in this app including test scripts
-- wrangler.jsonc: cloudflare worker configuration via wrangler
+- wrangler.jsonc: cloudflare worker configuration via wrangler, with the D1 database bound as `DB`
 - drizzle.config.ts: drizzle configuration
 - vitest.config.ts: vitest configuration
+- worker-configuration.d.ts: generated types, run `bun run cf-typegen` after changing wrangler.jsonc
 - .oxlintrc.json: oxlint configuration
 - .oxfmtrc.json: oxfmt configuration
 - .env: all the environment variables needed for this app
@@ -48,6 +50,20 @@ root/
 #### 0.2.1 Where to put unit test files
 
 All the unit test files are gonna have `.test.ts` suffix and placed in the same directory as the code file to make it clear what file or module is being tested.
+
+#### 0.2.2 Migrations
+
+- `drizzle-kit generate` writes one folder per migration under `src/db/migrations/`, each folder holding `migration.sql` and `snapshot.json`
+- `wrangler.jsonc` sets `migrations_dir` to `src/db/migrations` and `migrations_pattern` to `src/db/migrations/*/migration.sql`, so `wrangler d1 migrations apply` consumes the plain SQL files directly and orders them numerically by folder name
+- Tests apply the same files through the vitest plugin's `readD1Migrations` with the same pattern
+- `snapshot.json` is drizzle's state for diffing future migrations; wrangler and the tests never read it
+
+#### 0.2.3 Environment variables
+
+- `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are required. `BETTER_AUTH_URL` is optional
+- Locally the values live in `.env`, which wrangler loads as worker bindings
+- In production, secrets are set with `wrangler secret put`
+- `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
 
 ### 0.3 Code Smells
 
@@ -63,6 +79,7 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 
 - strict mode is **ON**, as required by **Zod**
 - path alias on `./src` as `@`
+- root config files `drizzle.config.ts` and `vitest.config.ts` are included in type checking
 
 #### 0.3.3 Zod
 
@@ -81,6 +98,14 @@ As mentioned by **Better Auth**'s documentation anytime we import the plugin cod
 
 This app will use Google OAuth for signing in users, receiving Google ID Token from the client and forwarding it to **Better Auth** to then verify.
 Upon successful sign in the user data then created on the database and the server returns a session token.
+
+Implementation decisions:
+
+- Better Auth 1.7 with the Bearer plugin from `better-auth/plugins/bearer` and the built-in Drizzle adapter from `better-auth/adapters/drizzle` with provider `sqlite`
+- `createAuth(env, db)` in `src/lib/auth.ts` builds the Better Auth instance per request from parsed env values and the D1-backed Drizzle instance
+- `POST /auth/google` forwards the client's Google ID token to `auth.api.signInSocial` as `idToken`, which verifies the token against Google with `GOOGLE_CLIENT_ID` as the audience and creates the user, account and session on first sign-in
+- Better Auth's own `/api/auth/*` routes are not mounted. Every auth endpoint is defined under `/api/v1` and calls `auth.api.*` server-side
+- Better Auth's core tables `user`, `session`, `account` and `verification` live as one file per table in `src/db/schemas/` per 0.3.3
 
 ### 1.2 Custom Access Control
 
@@ -173,7 +198,11 @@ The actions for user and session resource defined below are the additinal ones.
 
 ### 1.4 Endpoints
 
-- `POST /auth/google`: receives Google ID token from the client in a form of a JWT token and returns back metadata of the session and user's profile similar to `/auth/profile` that will be defined below
+- `POST /auth/google`: receives Google ID token from the client in a form of a JWT token and verifies it via Better Auth
+    - request body: `{ "idToken": "<google id token>" }`
+    - `200`: `{ "token", "session", "user" }` where `token` is the Bearer session token
+    - `400`: `{ "error", "details" }` when the body fails validation
+    - `401`: when Google rejects the ID token or the session cannot be created
 - `POST /auth/logout`: logs out current user and invalidate the session token
 - `GET /me`: checks for session validity, finds the user and returns the user's informations alongside the session info
 - `PATCH /me`: update some parts of the user info

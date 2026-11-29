@@ -9,3 +9,4 @@
 
 - Always run `bun check`, `bun run lint`, `bun run format` and `bun run test` (not `bun test`!) after making a change and make sure there are no linting errors nor testing fails.
 - **Dont** ever use comments, unless its already in the file
+- If new decisions are made and were not on the spec, add it where appropriate
