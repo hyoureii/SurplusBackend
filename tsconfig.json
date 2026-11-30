@@ -8,10 +8,16 @@
         "lib": ["ESNext"],
         "jsx": "react-jsx",
         "jsxImportSource": "hono/jsx",
-        "types": ["@cloudflare/vitest-plugin/types"],
+        "types": ["@cloudflare/vitest-plugin/types", "bun"],
         "paths": {
             "@/*": ["./src/*"]
         }
     },
-    "include": ["src/**/*.ts", "drizzle.config.ts", "vitest.config.ts", "worker-configuration.d.ts"]
+    "include": [
+        "src/**/*.ts",
+        "scripts/**/*.ts",
+        "drizzle.config.ts",
+        "vitest.config.ts",
+        "worker-configuration.d.ts"
+    ]
 }

@@ -1,4 +1,5 @@
 import { Scalar } from "@scalar/hono-api-reference";
+import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -19,11 +20,9 @@ import { receiptRoutes } from "@/api/receipts";
 import { reservationRoutes } from "@/api/reservations";
 import { parseEnv } from "@/lib/env";
 
-const app = new Hono<{ Bindings: CloudflareBindings }>();
+parseEnv(env);
 
-app.get("/", (c) => {
-    return c.text("Hello Hono!");
-});
+const app = new Hono<{ Bindings: CloudflareBindings }>();
 
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", listingRoutes);

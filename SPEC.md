@@ -45,14 +45,15 @@ root/
         - access-control.ts: the access control statements, the five roles and `parseRole`
         - env.ts: where environment variable validation using **Zod** will be done
 - scripts/: contains all scripts used in this app including test scripts
+    - add-user.ts: run with `bun run user:add [--role <role>]`, inserts a test user with the given role from 1.2.1, default `user`, plus a 30 day session into the local D1 through `wrangler d1 execute surplus-db --local`, and prints the user id, email, role and Bearer token. Local only, it never targets staging or production. Apply migrations locally first with `wrangler d1 migrations apply surplus-db --local`
 - wrangler.jsonc: cloudflare worker configuration via wrangler, with the D1 database bound as `DB`, a public R2 bucket bound as `STORAGE` holding listing images, and a private R2 bucket bound as `KYC_STORAGE` holding KYC documents
 - drizzle.config.ts: drizzle configuration
 - vitest.config.ts: vitest configuration
 - worker-configuration.d.ts: generated types, run `bun run cf-typegen` after changing wrangler.jsonc
 - .oxlintrc.json: oxlint configuration
 - .oxfmtrc.json: oxfmt configuration
-- .env: all the environment variables needed for this app
-- .env.example: committed template of `.env` listing every variable of 0.2.3 except `ENVIRONMENT`, which wrangler.jsonc sets. Secrets are blank, local defaults are filled where one exists
+- .env: the local values of 0.2.3 that are not in the top-level `vars` of wrangler.jsonc
+- .env.example: committed template of `.env` listing the same variables. Secrets are blank, local defaults are filled where one exists
 
 #### 0.2.1 Where to put unit test files
 
@@ -69,9 +70,13 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PIN_HASH_SECRET` are required. `BETTER_AUTH_URL` is the worker's public origin, set so Better Auth never derives its base URL from the incoming request
 - `PIN_HASH_SECRET` keys the pickup pin HMAC. It is separate from `BETTER_AUTH_SECRET`, so rotating the auth secret never invalidates open pins
-- Locally the values live in `.env`, which wrangler loads as worker bindings
+- Locally the secrets of 3.4 plus `BETTER_AUTH_URL` and `PAYMENT_RETURN_URL_BASE` live in `.env`, which wrangler loads as worker bindings. `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME`, `KYC_STORAGE_BUCKET_NAME`, `STORAGE_PUBLIC_BASE_URL` and `ENVIRONMENT` live in the top-level `vars` of wrangler.jsonc, the same place the 3.1 env blocks keep them
+- Local dev uses its own pair of real R2 buckets, `surplus-storage-dev` and `surplus-kyc-dev`, never the staging or production ones. Presigned URLs always target real R2, so the top-level `r2_buckets` set `remote: true` on both bindings to make the `STORAGE` and `KYC_STORAGE` bindings read the same buckets the presigned uploads write to
+- The dev buckets get their own R2 S3 API token with Object Read and Write on those two buckets only, its credentials are the local `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. `surplus-storage-dev` has no custom domain, so locally `STORAGE_PUBLIC_BASE_URL` is unset and `STORAGE` keys resolve to `null` URLs
+- vitest.config.ts sets `remoteBindings: false`, so tests stay on local Miniflare buckets despite `remote: true` and never need a Cloudflare login
 - In production, secrets are set with `wrangler secret put`
 - `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
+- `src/index.ts` also calls `parseEnv` once at module load on the `env` of `cloudflare:workers`, so a missing or invalid variable stops the worker from starting with a `ZodError` instead of failing the first request that reads it
 - `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` sign presigned URLs through the R2 S3-compatible API, PUT URLs for uploads into both buckets and GET URLs for reads from `KYC_STORAGE`. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes `STORAGE` object keys into public URLs for responses. `KYC_STORAGE` has no public base URL
 - `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` build the S3 endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>/<key>` that presigned URLs target. Signing uses the `aws4fetch` library with query-string signing, so no AWS SDK is bundled. `src/lib/storage.ts` owns presigning and public URL resolution
 - `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is required and builds the HTTPS success and cancel return URLs the webview navigates back through
@@ -94,6 +99,7 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - strict mode is **ON**, as required by **Zod**
 - path alias on `./src` as `@`
 - root config files `drizzle.config.ts` and `vitest.config.ts` are included in type checking
+- `scripts/` is included in type checking, and `bun` is in `types` so scripts can use Bun's APIs
 
 #### 0.3.3 Zod
 
@@ -793,6 +799,7 @@ The backend ships as one Cloudflare Worker per environment. There are two enviro
 ### 3.1 Environments
 
 - wrangler.jsonc defines `env.staging` and `env.production`. The top-level config stays the local dev base and is never deployed, `wrangler deploy` without `--env` is not used in this project
+- Wrangler does not inherit `vars`, `d1_databases` or `r2_buckets` into env blocks, so each env block restates all of them in full
 - Worker names are `surplus-api-staging` and `surplus-api-production`. Binding names stay `DB`, `STORAGE` and `KYC_STORAGE` per 0.2
 - Each environment owns one D1 database and two R2 buckets. The D1 databases are `surplus-db-staging` and `surplus-db-production`. The public listing image buckets are `surplus-storage-staging` and `surplus-storage-production`. The private KYC buckets are `surplus-kyc-staging` and `surplus-kyc-production`. Secrets are per environment and set with `wrangler secret put --env <env>` per 0.2.3
 - Pushing to `main` deploys staging. Pushing a `v*` tag deploys production, and the production deploy job targets the GitHub environment `production` which requires a manual approval before it runs. Pull requests run the checks of 3.3 and deploy nothing

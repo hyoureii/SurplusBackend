@@ -5,7 +5,10 @@
     "compatibility_date": "2026-11-26",
     "send_metrics": false,
     "vars": {
-        "ENVIRONMENT": "development"
+        "ENVIRONMENT": "development",
+        "R2_ACCOUNT_ID": "41164a4619541f3be62db6688acecb23",
+        "STORAGE_BUCKET_NAME": "surplus-storage-dev",
+        "KYC_STORAGE_BUCKET_NAME": "surplus-kyc-dev"
     },
     "d1_databases": [
         {
@@ -19,11 +22,13 @@
     "r2_buckets": [
         {
             "binding": "STORAGE",
-            "bucket_name": "surplus-storage"
+            "bucket_name": "surplus-storage-dev",
+            "remote": true
         },
         {
             "binding": "KYC_STORAGE",
-            "bucket_name": "surplus-kyc"
+            "bucket_name": "surplus-kyc-dev",
+            "remote": true
         }
     ]
 }
