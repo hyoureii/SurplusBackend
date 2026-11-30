@@ -5,6 +5,7 @@ export const XENDIT_SESSIONS_URL = "https://api.xendit.co/sessions";
 
 export type PaymentSessionRequest = {
     referenceId: string;
+    reservationId: string;
     amount: number;
 };
 
@@ -33,23 +34,30 @@ function basicAuth(secretKey: string): string {
     return `Basic ${btoa(`${secretKey}:`)}`;
 }
 
+function returnUrl(base: string, outcome: "success" | "cancel", reservationId: string): string {
+    const url = new URL(`${base.replace(/\/+$/, "")}/${outcome}`);
+    url.searchParams.set("reservationId", reservationId);
+    return url.toString();
+}
+
 export async function createPaymentSession(
     env: Env,
     request: PaymentSessionRequest,
 ): Promise<PaymentSession> {
-    const body: Record<string, unknown> = {
+    const body = {
         reference_id: request.referenceId,
         session_type: "PAY",
         mode: "PAYMENT_LINK",
         currency: "IDR",
         country: "ID",
         amount: request.amount,
+        success_return_url: returnUrl(
+            env.PAYMENT_RETURN_URL_BASE,
+            "success",
+            request.reservationId,
+        ),
+        cancel_return_url: returnUrl(env.PAYMENT_RETURN_URL_BASE, "cancel", request.reservationId),
     };
-    if (env.PAYMENT_RETURN_URL_BASE) {
-        const base = env.PAYMENT_RETURN_URL_BASE.replace(/\/+$/, "");
-        body.success_return_url = `${base}/success`;
-        body.cancel_return_url = `${base}/cancel`;
-    }
     const response = await fetch(XENDIT_SESSIONS_URL, {
         method: "POST",
         headers: {

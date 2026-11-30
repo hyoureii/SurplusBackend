@@ -16,7 +16,7 @@ export const envSchema = z.object({
     STORAGE_PUBLIC_BASE_URL: z.url().optional(),
     XENDIT_SECRET_KEY: z.string().min(1),
     XENDIT_WEBHOOK_TOKEN: z.string().min(1),
-    PAYMENT_RETURN_URL_BASE: httpsUrl.optional(),
+    PAYMENT_RETURN_URL_BASE: httpsUrl,
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -37,6 +37,6 @@ export function parseEnv(bindings: CloudflareBindings): Env {
         STORAGE_PUBLIC_BASE_URL: vars.STORAGE_PUBLIC_BASE_URL || undefined,
         XENDIT_SECRET_KEY: vars.XENDIT_SECRET_KEY,
         XENDIT_WEBHOOK_TOKEN: vars.XENDIT_WEBHOOK_TOKEN,
-        PAYMENT_RETURN_URL_BASE: vars.PAYMENT_RETURN_URL_BASE || undefined,
+        PAYMENT_RETURN_URL_BASE: vars.PAYMENT_RETURN_URL_BASE,
     });
 }

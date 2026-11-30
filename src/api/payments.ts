@@ -51,6 +51,7 @@ paymentRoutes.post(
         try {
             session = await createPaymentSession(env, {
                 referenceId: target.orderCode,
+                reservationId: target.id,
                 amount: target.totalPrice,
             });
         } catch (error) {

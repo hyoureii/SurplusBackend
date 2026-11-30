@@ -72,8 +72,8 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
 - `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` sign presigned URLs through the R2 S3-compatible API, PUT URLs for uploads into both buckets and GET URLs for reads from `KYC_STORAGE`. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes `STORAGE` object keys into public URLs for responses. `KYC_STORAGE` has no public base URL
 - `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` build the S3 endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>/<key>` that presigned URLs target. Signing uses the `aws4fetch` library with query-string signing, so no AWS SDK is bundled. `src/lib/storage.ts` owns presigning and public URL resolution
-- `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is optional and builds the HTTPS success and cancel return URLs the webview deep-links back to
-- The return URLs are `<PAYMENT_RETURN_URL_BASE>/success` and `<PAYMENT_RETURN_URL_BASE>/cancel`. Without the var the session is created with no return URLs and Xendit shows its default page
+- `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is required and builds the HTTPS success and cancel return URLs the webview navigates back through
+- The return URLs are `<PAYMENT_RETURN_URL_BASE>/success?reservationId=<id>` and `<PAYMENT_RETURN_URL_BASE>/cancel?reservationId=<id>`. They are a plain browser redirect Xendit's checkout page performs when the session finishes or the customer backs out, they carry no payment status, and nothing is served at them. The app watches the webview's navigation, intercepts any URL under the base, closes the webview and polls per 2.4.3. The `reservationId` query parameter tells the app which order the redirect belongs to
 - Without `STORAGE_PUBLIC_BASE_URL`, `STORAGE` keys resolve to `null` URLs in responses
 
 ### 0.3 Code Smells
@@ -580,7 +580,7 @@ General rules:
 The gateway is Xendit, using the current Payments API v3 **Payment Session** product with `mode: PAYMENT_LINK`, which matches the intended flow. The backend creates a session, receives a hosted checkout URL, the Flutter app opens it in a webview, and the outcome arrives asynchronously on a session webhook. The legacy Invoice API is not used.
 
 - `POST /reservations/:id/pay`: the consumer who owns the reservation
-    - creates a Xendit Payment Session from the server, `POST https://api.xendit.co/sessions` with Basic auth over `XENDIT_SECRET_KEY`, body `session_type: "PAY"`, `mode: "PAYMENT_LINK"`, `currency: "IDR"`, `country: "ID"`, `amount` = the reservation's `totalPrice`, `reference_id` = the reservation's `orderCode`, and `success_return_url` / `cancel_return_url` built from `PAYMENT_RETURN_URL_BASE`, which must be HTTPS because the webview deep-links back through them
+    - creates a Xendit Payment Session from the server, `POST https://api.xendit.co/sessions` with Basic auth over `XENDIT_SECRET_KEY`, body `session_type: "PAY"`, `mode: "PAYMENT_LINK"`, `currency: "IDR"`, `country: "ID"`, `amount` = the reservation's `totalPrice`, `reference_id` = the reservation's `orderCode`, and `success_return_url` / `cancel_return_url` built from `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS and both carrying `reservationId`
     - sessions are short-lived by Xendit's recommendation, the default 30 minute expiry stands. When the user retries after an expiry, this endpoint creates a new session and overwrites the reservation's payment row, keeping one payment row per reservation
     - `200`: `{ "paymentUrl", "expiresAt" }`, `paymentUrl` being Xendit's `payment_link_url` for the webview
     - `403`: not the reservation's consumer, `409`: the reservation is not a discount listing reservation in `pending`
@@ -714,7 +714,7 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 ### 3.4 Secrets and vars
 
 - Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
-- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and `PAYMENT_RETURN_URL_BASE` per 2.4.3, both HTTPS, plus `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` per 0.2.3 matching that env's buckets of 3.1. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
+- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and the required `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS, plus `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` per 0.2.3 matching that env's buckets of 3.1. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
 - Both environments run Xendit development mode keys today. At launch, the production values of `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN` swap to the live mode values of the same account once it is verified, no code change
 
 ### 3.5 External registrations

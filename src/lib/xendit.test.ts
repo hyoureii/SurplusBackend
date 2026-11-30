@@ -26,6 +26,7 @@ describe("createPaymentSession", () => {
 
         const session = await createPaymentSession(parsed, {
             referenceId: "DS-0001",
+            reservationId: "res-1",
             amount: 20000,
         });
         expect(session).toEqual({
@@ -46,20 +47,20 @@ describe("createPaymentSession", () => {
             currency: "IDR",
             country: "ID",
             amount: 20000,
-            success_return_url: "https://app.example.com/payments/success",
-            cancel_return_url: "https://app.example.com/payments/cancel",
+            success_return_url: "https://app.example.com/payments/success?reservationId=res-1",
+            cancel_return_url: "https://app.example.com/payments/cancel?reservationId=res-1",
         });
     });
 
     it("throws XenditError on a non-2xx or malformed response", async () => {
         vi.stubGlobal("fetch", async () => Response.json({ error_code: "X" }, { status: 400 }));
         await expect(
-            createPaymentSession(parsed, { referenceId: "r", amount: 1 }),
+            createPaymentSession(parsed, { referenceId: "r", reservationId: "res-1", amount: 1 }),
         ).rejects.toBeInstanceOf(XenditError);
 
         vi.stubGlobal("fetch", async () => Response.json({ payment_session_id: "ps" }));
         await expect(
-            createPaymentSession(parsed, { referenceId: "r", amount: 1 }),
+            createPaymentSession(parsed, { referenceId: "r", reservationId: "res-1", amount: 1 }),
         ).rejects.toBeInstanceOf(XenditError);
     });
 });
