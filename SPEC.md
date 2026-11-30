@@ -52,6 +52,7 @@ root/
 - .oxlintrc.json: oxlint configuration
 - .oxfmtrc.json: oxfmt configuration
 - .env: all the environment variables needed for this app
+- .env.example: committed template of `.env` listing every variable of 0.2.3 except `ENVIRONMENT`, which wrangler.jsonc sets. Secrets are blank, local defaults are filled where one exists
 
 #### 0.2.1 Where to put unit test files
 
