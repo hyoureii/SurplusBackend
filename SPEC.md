@@ -531,6 +531,14 @@ General rules:
 - `POST /listings/images/presign`: donorPartner only
     - body `{ "mimeType": "<image/*>" }`, returns `{ "key", "uploadUrl" }`, a presigned PUT into `STORAGE`
     - `400` unsupported mime type
+- Implementation decisions:
+    - Routes live in `src/api/listings.ts`. Browse and read routes need `discountlisting:browse` and `donationlisting:browse`. Partner routes need the partner's `create`, `update`, `close` and `convert` listing actions, which only `donorPartner` and `admin` hold
+    - Listing bodies are the row with ISO timestamps, `allergens` parsed into an array and an extra `imageUrl` resolved from `imageKey` per 2.3
+    - Create validation: `remainingQty >= 1`, a discount listing requires `promoFormat`, `originalPrice` and `discountedPrice`, a donation listing rejects `promoFormat` and `discountedPrice`. Unknown fields are rejected with `400`. `PATCH` rejects unknown fields, an empty body, and a non-null `promoFormat` or `discountedPrice` on a donation listing with `400`
+    - `PATCH`, `convert` and `close` return `404` on a missing listing before the ownership check
+    - Supported image types are `image/jpeg`, `image/png` and `image/webp`. The key is `listings/<partnerId>/<uuid>.<ext>`
+    - Audit actions are `listing.create`, `listing.update`, `listing.convert`, `listing.close` and `listing.image.presign`, with `resource` set to `discountlisting` or `donationlisting` from the listing's channel before the mutation. The presign row has no `resourceId` and its metadata is `{ key, mimeType }`
+    - Lazy expiry: `GET /listings/:id`, `GET /listings/mine`, `PATCH`, `convert` and `close` expire the touched listings first. Browse needs no write since it already filters `safeUntil > now`
 
 #### 2.4.2 reservations
 
