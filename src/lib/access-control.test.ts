@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessControl, roles } from "./access-control";
+import { accessControl, parseRole, roles } from "./access-control";
 
 describe("user role", () => {
     it("can browse both listings", () => {
@@ -132,5 +132,24 @@ describe("access control shape", () => {
             "verifiedRecipient",
             "volunteer",
         ]);
+    });
+});
+
+describe("parseRole", () => {
+    it("returns each role key as is", () => {
+        for (const role of Object.keys(roles)) {
+            expect(parseRole(role)).toBe(role);
+        }
+    });
+
+    it("treats a missing role as user", () => {
+        expect(parseRole(null)).toBe("user");
+        expect(parseRole(undefined)).toBe("user");
+    });
+
+    it("rejects unknown, empty and comma separated roles", () => {
+        for (const role of ["superuser", "", "user,admin", "admin,", "toString", "Admin"]) {
+            expect(parseRole(role), role).toBeNull();
+        }
     });
 });

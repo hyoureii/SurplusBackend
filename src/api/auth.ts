@@ -3,8 +3,9 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { createAuthFromBindings } from "@/lib/auth";
+import { requireSession, type AuthEnv } from "@/middleware/session";
 
-export const authRoutes = new Hono<{ Bindings: CloudflareBindings }>();
+export const authRoutes = new Hono<AuthEnv>();
 
 const signInGoogleSchema = z.object({
     idToken: z.string().min(1),
@@ -71,34 +72,17 @@ authRoutes.post("/auth/google", async (c) => {
     }
 });
 
-authRoutes.post("/auth/logout", async (c) => {
-    const auth = createAuthFromBindings(c.env);
-
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session) {
-        return c.json({ error: "Unauthorized" }, 401);
-    }
-    const result = await auth.api.signOut({ headers: c.req.raw.headers });
+authRoutes.post("/auth/logout", requireSession, async (c) => {
+    const result = await c.var.auth.api.signOut({ headers: c.req.raw.headers });
     return c.json(result);
 });
 
-authRoutes.get("/me", async (c) => {
-    const auth = createAuthFromBindings(c.env);
-
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session) {
-        return c.json({ error: "Unauthorized" }, 401);
-    }
-    return c.json({ session: session.session, user: session.user });
+authRoutes.get("/me", requireSession, (c) => {
+    return c.json({ session: c.var.session, user: c.var.user });
 });
 
-authRoutes.patch("/me", async (c) => {
-    const auth = createAuthFromBindings(c.env);
-
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session) {
-        return c.json({ error: "Unauthorized" }, 401);
-    }
+authRoutes.patch("/me", requireSession, async (c) => {
+    const auth = c.var.auth;
 
     const body = await c.req.json().catch(() => null);
     const parsed = updateMeSchema.safeParse(body);

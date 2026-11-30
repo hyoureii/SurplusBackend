@@ -61,3 +61,5 @@ export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
 export function createAuthFromBindings(bindings: CloudflareBindings) {
     return createAuth(parseEnv(bindings), createDb(bindings.DB));
 }
+
+export type Auth = ReturnType<typeof createAuth>;

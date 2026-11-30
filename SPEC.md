@@ -37,8 +37,11 @@ root/
         - queries/: each table will have one file holding its reusable queries, contained in this directory
     - api/: contains logic definition for each endpoint groups
     - middleware/: contains every middleware available to this app
+        - session.ts: `requireSession` and the `AuthEnv` context type
+        - permission.ts: `requirePermission`
     - lib/: shared code
         - auth.ts: where the **Better Auth** instance gonna live
+        - access-control.ts: the access control statements, the five roles and `parseRole`
         - env.ts: where environment variable validation using **Zod** will be done
 - scripts/: contains all scripts used in this app including test scripts
 - wrangler.jsonc: cloudflare worker configuration via wrangler, with the D1 database bound as `DB`, a public R2 bucket bound as `STORAGE` holding listing images, and a private R2 bucket bound as `KYC_STORAGE` holding KYC documents
@@ -212,6 +215,15 @@ The actions for user and session resource defined below are the additinal ones.
 - KYC: for all roles except for normal user/consumer and admins, they have to submit kyc verification in order to prove their identity. only then they can gain the role they wanna take
 - Permission Check: check if the user has sufficient permission to access a resource
 
+Implementation decisions:
+
+- `requireSession` in `src/middleware/session.ts` reads the Bearer session through `auth.api.getSession` and sets `auth`, `session` and `user` on the Hono context, typed by `AuthEnv`. No valid session returns `401 { "error": "Unauthorized" }`
+- `requirePermission(permissions)` in `src/middleware/permission.ts` runs after `requireSession` and calls `auth.api.userHasPermission` with the user's role in the body and no headers, so Better Auth checks the role against `roles` without a DB read. `permissions` is typed from the access control statements, so only real resource and action pairs compile. A denied check returns `403 { "error": "Forbidden" }`
+- A user holds exactly one role. `parseRole` in `src/lib/access-control.ts` maps a null `user.role` to `user` and rejects any value that is not exactly one key of `roles`, including comma separated values, so `requirePermission` returns `403`
+- The KYC gate is the role itself, with no middleware. `donorPartner`, `verifiedRecipient` and `volunteer` are granted only by an approved KYC per 2.2.9 and 2.4.7, so a permission held only by those roles already requires a verified identity
+- Ownership checks, such as the donorPartner that owns the listing, live in the endpoint after it loads the row and return `403`
+- Gated routes chain `requireSession, requirePermission({ ... })` before the handler. Routes that only need a session, such as `/auth/logout` and `/me`, use `requireSession` alone
+
 ### 1.4 Endpoints
 
 - `POST /auth/google`: receives Google ID token from the client in a form of a JWT token and verifies it via Better Auth
@@ -233,7 +245,7 @@ The actions for user and session resource defined below are the additinal ones.
     - `200`: `{ "session", "user" }` with the updated values
     - `400`: `{ "error", "details" }` when the body fails validation
     - `401`: `{ "error" }` when there is no valid session
-- All four endpoints live in `src/api/auth.ts` and build the Better Auth instance per request through `createAuthFromBindings` in `src/lib/auth.ts`
+- All four endpoints live in `src/api/auth.ts`. `POST /auth/google` builds the Better Auth instance per request through `createAuthFromBindings` in `src/lib/auth.ts`, the other three get it from `requireSession`
 
 ## 2. Services & Resources
 

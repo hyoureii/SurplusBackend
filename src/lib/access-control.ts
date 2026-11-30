@@ -98,3 +98,16 @@ export const roles = {
     }),
     admin: accessControl.newRole(accessControl.statements),
 };
+
+export type RoleName = keyof typeof roles;
+
+type Statements = typeof accessControl.statements;
+
+export type Permissions = { [K in keyof Statements]?: Statements[K][number][] };
+
+export function parseRole(role: string | null | undefined): RoleName | null {
+    if (role === null || role === undefined) {
+        return "user";
+    }
+    return Object.hasOwn(roles, role) ? (role as RoleName) : null;
+}
