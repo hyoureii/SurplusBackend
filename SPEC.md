@@ -17,10 +17,11 @@ Marketplace app for perishables and also for helping distributing them as donati
 - **Vitest** with `@cloudflare/vitest-plugin` will be used for testing purposes instead of bun's as it will run the test on the worker runtime rather than bun runtime.
 - **Better Auth** will handle most auth, will customize it a bit with custom roles.
 - **Zod** will be used heavily for validating incoming requests, on top of other stuff as well.
-- **Midtrans** will be used as the payment gateway as this app will mainly used in Indonesia.
+- **Xendit** will be used as the payment gateway as this app will mainly used in Indonesia. Midtrans was replaced because it does not support marketplace payouts. Xendit's documentation index for LLMs lives at [llms.txt](https://docs.xendit.co/llms.txt), which lists every guide and API reference page
 - **Oxlint** will be used as the linter.
 - **Oxfmt** will be used as the formatter.
 - **Bun** will be the package manager and script runner.
+- **pdf-lib** will be used for CSR reports generation.
 
 The front end of this app is a **Flutter** mobile app so every communications or data transfers are done via REST, no rpc nor special client side of the packages used here in the backend can be used.
 
@@ -65,6 +66,8 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - Locally the values live in `.env`, which wrangler loads as worker bindings
 - In production, secrets are set with `wrangler secret put`
 - `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
+- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` mint presigned PUT URLs for uploads through the R2 S3-compatible API. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes object keys into public URLs for responses
+- `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is optional and builds the HTTPS success and cancel return URLs the webview deep-links back to
 
 ### 0.3 Code Smells
 
@@ -266,7 +269,7 @@ One row per offer, covering both channels. `channel` discriminates discount from
 - `allergens` text notNull, JSON array of `peanut` | `dairy` | `seafood` | `egg` | `gluten` | `soy`
 - `hygienist` integer boolean notNull
 - `note` text
-- `imageKeys` text notNull, JSON array of R2 object keys under `STORAGE`
+- `imageKey` text notNull, the R2 object key of the single listing image under `STORAGE`
 - `convertedAt` integer timestamp, set when a discount listing converts to donation, else null
 - `createdAt`, `updatedAt`, `deletedAt`
 - Index on `(status, channel, category)` for the browse query, index on `partnerId`
@@ -294,15 +297,16 @@ A reservation is self-service. The claimer, a consumer or a verifiedRecipient, p
 
 #### 2.2.3 payment
 
+One row per reservation, reused when a new session is created after a previous one expired.
+
 - `id` text pk
 - `reservationId` text notNull unique, references `reservation.id`
-- `midtransOrderId` text notNull unique
+- `xenditSessionId` text notNull unique, the `payment_session_id` of the latest created Xendit Payment Session
 - `grossAmount` integer notNull, IDR
-- `status` text notNull, enum `pending` | `settlement` | `failure` | `cancel` | `expire` | `refund`, mirroring Midtrans transaction statuses, default `pending`
-- `paymentType` text, the Midtrans payment method (e.g. `qris`, `bank_transfer`)
+- `status` text notNull, enum `pending` | `completed` | `expired` | `canceled`, mirroring Xendit Payment Session statuses in lowercase, default `pending`
+- `xenditPaymentId` text, the `payment_id` Xendit returns in the completion webhook, null until then
 - `rawPayload` text, JSON of the last webhook body, replaced on each notification
 - `createdAt`, `updatedAt`, `deletedAt`
-- Index on `reservationId` is covered by its unique constraint
 
 #### 2.2.4 pin
 
@@ -450,8 +454,157 @@ Append only, immutable, never soft deleted.
 - D1 has no interactive transactions. Single writes are atomic on their own. Multi-statement write units run through `db.batch([...])`, which executes in order as one implicit transaction and rolls back together
 - Race safety comes from conditional updates. Quota consumption is `UPDATE ... SET used = used + 1 WHERE userId = ? AND day = ? AND used < 30 RETURNING used`, the order sequence is `UPDATE ordersequence SET nextNumber = nextNumber + 1 WHERE scope = ? RETURNING nextNumber`. D1 serializes writes through a single writer, so a failed condition rolls back the whole batch
 - Reads always filter `deletedAt IS NULL`. Browse queries also filter `status = 'active'`, `remainingQty > 0` and `safeUntil > now`
+- Expiry is lazy, there is no cron job. Whenever an endpoint reads or mutates a row past its deadline, the same batch performs the transition before responding. A `pending` reservation past `pickupBy` flips to `expired` and restores stock and quota, a listing past `safeUntil` flips to `expired`
+- Stock decrements at creation for reservations on both channels and for distributions, and restores on cancel or expiry, always through the conditional updates above so two flows cannot oversell one listing
 - Pagination is limit/offset, default 20, max 50, with a paired count query in the same batch returning `total`
 - Reads spanning multiple tables for one endpoint run as one `db.batch` of selects, stitched in JS, never as N+1 loops
 - R2 keys resolve to URLs by prefixing the bucket's public base at response time, no DB read for the bucket
+
+### 2.4 Endpoints
+
+General rules:
+
+- All routes are under `/api/v1`
+- Errors are `{ "error", "details"? }`. `400` validation, `401` no valid session, `403` insufficient permission or ownership, `404` missing or soft deleted, `409` state conflict such as invalid transition, stock out, quota exhausted or duplicate, `423` locked pin
+- Every route requires a valid Bearer session unless noted, gated per 1.2.2 through the 1.3 middlewares
+- List responses are `{ items, total, page, limit }`, `page` is 1-based and `limit` defaults to 20, capped at 50
+- Timestamps are ISO-8601 UTC per 0.3.1
+- R2 object keys in responses resolve to full URLs through `STORAGE_PUBLIC_BASE_URL`
+- Successful creates return `201`
+- Lazy expiry per 2.3 runs inside every endpoint that touches an expired row before it responds
+
+#### 2.4.1 listings
+
+- `GET /listings`: browse active listings, any authenticated role
+    - query: `channel`, `category`, `halal`, `allergens` (comma separated), `hygienist`, `q` (matches `name` and `title`), `sort` (`newest` default | `expiring`), `page`, `limit`
+    - `200`: `{ items, total, page, limit }`, each item carries `partner` (id, name, image) and `location` (lat, lng, address) so the client can rank near-me
+    - `401`: no valid session
+- `GET /listings/:id`: one listing, same shape as an item above. Active listings are visible to everyone, the owner also sees their non-active ones
+    - `404`: missing, deleted, or a non-owner viewing an inactive listing
+- `GET /listings/mine`: the partner's own listings in any status
+    - `403`: not a donorPartner
+- `POST /listings`: donorPartner only
+    - body: `name`, `title`, `description`, `channel`, `promoFormat` (discount only), `originalPrice` and `discountedPrice` (discount only), `remainingQty`, `safeUntil`, `halal`, `category`, `allergens`, `hygienist`, `note`, `imageKey` (presigned per below)
+    - requires the partner to already have a location per 2.2.7
+    - `201`, `400` validation, `403` not a partner, `409` no location registered
+- `PATCH /listings/:id`: the owning partner only
+    - editable: `title`, `description`, `promoFormat`, `originalPrice`, `discountedPrice`, `remainingQty`, `safeUntil`, `halal`, `category`, `allergens`, `hygienist`, `note`, `imageKey`
+    - `remainingQty` may not drop below outstanding reservations
+    - `200`, `403` not the owner, `409` quantity below outstanding
+- `POST /listings/:id/convert`: the owning partner, converts discount to donation
+    - sets `channel` to `donation`, nulls `promoFormat` and `discountedPrice`, stamps `convertedAt`
+    - `409` when the listing is not a discount listing or not `active`
+- `POST /listings/:id/close`: the owning partner
+    - `409` unless the listing is `active` or `soldout`
+- `POST /listings/images/presign`: donorPartner only
+    - body `{ "mimeType": "<image/*>" }`, returns `{ "key", "uploadUrl" }`, a presigned PUT into `STORAGE`
+    - `400` unsupported mime type
+
+#### 2.4.2 reservations
+
+- `POST /reservations`: body `{ "listingId", "qty", "pickupBy"? }`, `pickupBy` defaults to the listing's `safeUntil` and may only be set earlier
+    - discount channel, needs `create:discount`: creates a `pending` reservation and holds stock through the 2.3 conditional update, then waits on payment per 2.4.3
+    - donation channel, needs `create:donation`: auto-confirms. One batch consumes the daily quota, decrements stock and creates the pin
+    - `201`: the reservation, donations carry a `pin`
+    - `409`: stock out or daily quota exhausted
+- `GET /reservations`: the caller's own reservations (`read:me`), newest first, paginated
+- `GET /reservations/partner`: incoming orders for the partner's listings (`read:partner`)
+- `GET /reservations/:id`: the consumer or the owning partner, `404` otherwise
+- `POST /reservations/:id/cancel`: the consumer or the owning partner, from `pending` or `confirmed`
+    - restores stock, refunds the quota for donation claims, invalidates the pin, refunds payment per 2.4.3 for settled discount orders
+    - `409` in any other status
+- `POST /reservations/:id/validate`: the owning partner, body `{ "pin" }`
+    - a wrong pin increments `pinAttempts` and returns `409`
+    - reaching the cap sets `locked`, the endpoint returns `423` from then on
+    - the correct pin completes the reservation, issues the receipt and clears the pin
+    - `409` when the reservation is not `confirmed`
+- `POST /reservations/:id/unlock`: admin only, resets `pinAttempts` and clears `locked`
+
+#### 2.4.3 payments
+
+The gateway is Xendit, using the current Payments API v3 **Payment Session** product with `mode: PAYMENT_LINK`, which matches the intended flow. The backend creates a session, receives a hosted checkout URL, the Flutter app opens it in a webview, and the outcome arrives asynchronously on a session webhook. The legacy Invoice API is not used.
+
+- `POST /reservations/:id/pay`: the consumer who owns the reservation
+    - creates a Xendit Payment Session from the server, `POST https://api.xendit.co/sessions` with Basic auth over `XENDIT_SECRET_KEY`, body `session_type: "PAY"`, `mode: "PAYMENT_LINK"`, `currency: "IDR"`, `country: "ID"`, `amount` = the reservation's `totalPrice`, `reference_id` = the reservation's `orderCode`, and `success_return_url` / `cancel_return_url` built from `PAYMENT_RETURN_URL_BASE`, which must be HTTPS because the webview deep-links back through them
+    - sessions are short-lived by Xendit's recommendation, the default 30 minute expiry stands. When the user retries after an expiry, this endpoint creates a new session and overwrites the reservation's payment row, keeping one payment row per reservation
+    - `200`: `{ "paymentUrl", "expiresAt" }`, `paymentUrl` being Xendit's `payment_link_url` for the webview
+    - `403`: not the reservation's consumer, `409`: the reservation is not a discount listing reservation in `pending`
+- `POST /payments/webhook`: the only payment route that is unauthenticated, Xendit calls it, the URL is configured in the Xendit dashboard and it must bypass the Bearer session middleware
+    - one endpoint per Xendit product family, since the dashboard registers a URL per family and the event shapes differ. Only the payment session family exists in this app today, so this is the single webhook. When payouts land they get their own `POST /payouts/webhook`
+    - both session events, `payment_session.completed` and `payment_session.expired`, arrive on this one URL and the handler dispatches on the body's `event` field, which is the payload's discriminator. The completed event alone carries `payment_id` and `payment_request_id`, the expired event carries neither
+    - verifies the `x-callback-token` header against `XENDIT_WEBHOOK_TOKEN` before anything else, non-matching tokens get `403`
+    - handles `event: "payment_session.completed"` by confirming the reservation in one batch, payment row to `completed`, `xenditPaymentId` stored, reservation to `confirmed`, pin created. Verifies `data.reference_id` maps to a reservation and `data.amount` equals its `totalPrice` before trusting the event
+    - handles `event: "payment_session.expired"` by flipping the payment row to `expired` and running the 2.3 expiry transition on the reservation, restoring stock
+    - the flow is idempotent, Xendit retries webhooks up to six times with exponential backoff and can send duplicates. A repeat completed event on an already `confirmed` reservation returns `200` without side effects, out-of-order events are guarded by reading current state before transitioning
+    - always acknowledges with `200` quickly, per Xendit's quick-acknowledgement guidance
+    - `200` on a processed or duplicate event, `403` on a bad callback token, `400` on an unparseable body
+- The client never treats the webview's return URL as proof of payment. It returns from the webview and polls `GET /reservations/:id` until the status flips to `confirmed`
+- Partner payouts are out of scope for now. When they land they use the normal Xendit Payouts API flow, creating payouts from the platform balance to partners' bank accounts or e-wallets, with `POST /payouts/webhook` receiving the status updates
+
+#### 2.4.4 receipts
+
+- `GET /receipts`: the caller's own receipts (`read:me`)
+- `GET /receipts/partner`: receipts for the partner's listings (`read:partner`)
+
+#### 2.4.5 locations
+
+- `GET /me/location`: the caller's own location (`read:me`), `404` when not registered yet
+- `PUT /me/location`: upsert (`update:me`), body `{ "label", "address", "lat", "lng" }`, keeping the one row per user rule of 2.2.7
+- `GET /partners/locations`: all partner locations (`list:partner`), carries `lat` and `lng` for client-side near-me
+- `GET /recipients/locations`: all recipient locations (`list:recipient`)
+
+#### 2.4.6 distributions
+
+- `POST /distributions`: donorPartner only, body `{ "listingId", "recipientId", "qty" }`
+    - the listing must be a donation listing, the recipient must be a verifiedRecipient
+    - holds stock per 2.3, `409` on stock out or a non-recipient target
+- `GET /distributions/mine`: the volunteer's accepted deliveries (`list:me`)
+- `GET /distributions/incoming`: the recipient's incoming deliveries (`list:incoming`)
+- `GET /distributions/own`: the partner's opened distributions (`list:own`)
+- `POST /distributions/:id/accept`: volunteer, from `open`, sets `volunteerId` and `acceptedAt`
+- `POST /distributions/:id/pickup`: the assigned volunteer, from `accepted`, sets `pickedUpAt`
+- `POST /distributions/:id/deliver`: the assigned volunteer, from `pickedup`, sets `deliveredAt`
+- `POST /distributions/:id/cancel`: the owning partner, from `open` or `accepted`, restores stock
+- every transition returns `409` when the current status does not allow it, `403` when the caller is not the assigned volunteer or the owner
+
+#### 2.4.7 kyc
+
+- `POST /kyc`: submit, body `{ "requestedRole" }`, `409` when an application is already pending
+- `GET /kyc/mine`: the caller's own applications (`read:me`)
+- `GET /kyc`: applications for review (admin), `?status` filter, `pending` default
+- `POST /kyc/:id/approve`: admin, grants the role through Better Auth's admin API and stamps `reviewedBy` and `reviewedAt`
+    - requires complete documents, `donorPartner` needs both `holderId` and `businessLegality`, others need `holderId`
+    - `409` when documents are incomplete
+- `POST /kyc/:id/reject`: admin, body `{ "reason" }`
+- `POST /kyc/documents/presign`: any authenticated role, body `{ "mimeType" }`, returns `{ "key", "uploadUrl" }`
+- `POST /kyc/:id/documents`: register an uploaded document, body `{ "docType", "r2Key", "mimeType", "sizeBytes" }`, only while the application is `pending`
+- `GET /kyc/:id/documents`: the owner or admin, documents carry resolved URLs
+
+#### 2.4.8 donation quota
+
+- `GET /me/donation-quota`: verifiedRecipient only, `{ "day", "used", "remaining" }` for the current UTC day
+
+#### 2.4.9 favorites
+
+- `GET /favorites`: the caller's favourites, items carry the partner's name, image and location for near-me
+- `POST /favorites`: body `{ "partnerId" }`, restores a soft deleted pair, `409` when the target is not a donorPartner
+- `DELETE /favorites/:partnerId`: unmarks the partner
+
+#### 2.4.10 notifications
+
+- `GET /me/notification-devices`: the caller's registered devices (`read:me`)
+- `POST /me/notification-devices`: body `{ "token", "platform" }`, upserts on the `(userId, token)` unique pair
+- `DELETE /me/notification-devices/:id`: unregisters the device
+- `GET /me/notification-preference` and `PUT /me/notification-preference`: body `{ "enabled" }`, upsert, one row per user
+- `PUT /me/last-known-location`: any authenticated role, body `{ "lat", "lng" }`, writes the 2.2.16 user extension columns
+
+#### 2.4.11 csr report
+
+- `GET /csr/report`: donorPartner only, JSON aggregates over their receipts and distributions, donated items count, donated value, completed distributions
+- `GET /csr/report/export`: donorPartner only, streams the same aggregates as a PDF, `application/pdf`, rendered with `pdf-lib`
+
+#### 2.4.12 audit log
+
+- `GET /audit`: admin only, filters `actorId`, `action` and `resource`, paginated, newest first
 
 ## 3. Deployment
