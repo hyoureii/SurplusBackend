@@ -1,0 +1,2663 @@
+{
+    "version": "7",
+    "dialect": "sqlite",
+    "id": "a1f609d9-d1c2-4cf2-91f2-6cffa3f37aff",
+    "prevIds": ["65a2c0b5-873e-43a8-8475-402002b3b8e0"],
+    "ddl": [
+        {
+            "name": "account",
+            "entityType": "tables"
+        },
+        {
+            "name": "auditlog",
+            "entityType": "tables"
+        },
+        {
+            "name": "distribution",
+            "entityType": "tables"
+        },
+        {
+            "name": "donationquota",
+            "entityType": "tables"
+        },
+        {
+            "name": "favorite",
+            "entityType": "tables"
+        },
+        {
+            "name": "kyc",
+            "entityType": "tables"
+        },
+        {
+            "name": "kycdocument",
+            "entityType": "tables"
+        },
+        {
+            "name": "listing",
+            "entityType": "tables"
+        },
+        {
+            "name": "location",
+            "entityType": "tables"
+        },
+        {
+            "name": "notificationdevice",
+            "entityType": "tables"
+        },
+        {
+            "name": "notificationpreference",
+            "entityType": "tables"
+        },
+        {
+            "name": "ordersequence",
+            "entityType": "tables"
+        },
+        {
+            "name": "payment",
+            "entityType": "tables"
+        },
+        {
+            "name": "pin",
+            "entityType": "tables"
+        },
+        {
+            "name": "receipt",
+            "entityType": "tables"
+        },
+        {
+            "name": "reservation",
+            "entityType": "tables"
+        },
+        {
+            "name": "session",
+            "entityType": "tables"
+        },
+        {
+            "name": "user",
+            "entityType": "tables"
+        },
+        {
+            "name": "verification",
+            "entityType": "tables"
+        },
+        {
+            "table": "account",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "account_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "provider_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "access_token",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "refresh_token",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "id_token",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "access_token_expires_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "refresh_token_expires_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "scope",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "password",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "account",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "actor_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "action",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "resource",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "resource_id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "metadata",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "listing_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "partner_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "recipient_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "volunteer_id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "status",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "'open'",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "accepted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "picked_up_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "delivered_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "distribution",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "day",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "used",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "0",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "donationquota",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "favorite",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "favorite",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "favorite",
+            "name": "partner_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "favorite",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "favorite",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "requested_role",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "status",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "'pending'",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "rejection_reason",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "reviewed_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "reviewed_by",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kyc",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "kyc_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "doc_type",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "r2_key",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "mime_type",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "size_bytes",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "kycdocument",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "partner_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "name",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "title",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "description",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "channel",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "promo_format",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "original_price",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "discounted_price",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "remaining_qty",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "safe_until",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "status",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "'active'",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "halal",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "category",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "allergens",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "hygienist",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "note",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "image_key",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "converted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "listing",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "label",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "address",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "lat",
+            "type": "real",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "lng",
+            "type": "real",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "location",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "token",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "platform",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "enabled",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "true",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "ordersequence",
+            "name": "scope",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "ordersequence",
+            "name": "next_number",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "1",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "reservation_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "xendit_session_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "gross_amount",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "status",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "'pending'",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "xendit_payment_id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "raw_payload",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "payment",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "pin",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "pin",
+            "name": "reservation_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "pin",
+            "name": "pin_hash",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "pin",
+            "name": "locked",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "false",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "pin",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "pin",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "reservation_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "partner_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "consumer_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "order_code",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "title",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "qty",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "total_amount",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "issued_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "receipt",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "order_code",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "listing_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "partner_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "consumer_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "qty",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "total_price",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "pickup_by",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "location_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "status",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "'pending'",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "payment_id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "pin_id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "receipt_id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "pin_attempts",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "0",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "reservation",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "expires_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "token",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "ip_address",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "user_agent",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "user_id",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "session",
+            "name": "impersonated_by",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "name",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "email",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "email_verified",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "image",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "role",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "last_known_lat",
+            "type": "real",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "last_known_lng",
+            "type": "real",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "last_known_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "banned",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "false",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "ban_reason",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "ban_expires",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user",
+            "name": "deleted_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "verification",
+            "name": "id",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "verification",
+            "name": "identifier",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "verification",
+            "name": "value",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "verification",
+            "name": "expires_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "verification",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "verification",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "auditlog",
+            "name": "auditlog_created_at_idx",
+            "columns": [
+                {
+                    "value": "created_at",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "auditlog",
+            "name": "auditlog_actor_id_idx",
+            "columns": [
+                {
+                    "value": "actor_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "distribution",
+            "name": "distribution_status_idx",
+            "columns": [
+                {
+                    "value": "status",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "distribution",
+            "name": "distribution_volunteer_id_idx",
+            "columns": [
+                {
+                    "value": "volunteer_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "distribution",
+            "name": "distribution_partner_id_idx",
+            "columns": [
+                {
+                    "value": "partner_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "distribution",
+            "name": "distribution_recipient_id_idx",
+            "columns": [
+                {
+                    "value": "recipient_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "donationquota",
+            "name": "donationquota_user_id_day_unique",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                },
+                {
+                    "value": "day",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": true,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "favorite",
+            "name": "favorite_user_id_partner_id_unique",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                },
+                {
+                    "value": "partner_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": true,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "kyc",
+            "name": "kyc_user_id_idx",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "kyc",
+            "name": "kyc_status_idx",
+            "columns": [
+                {
+                    "value": "status",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "kycdocument",
+            "name": "kycdocument_kyc_id_idx",
+            "columns": [
+                {
+                    "value": "kyc_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "listing",
+            "name": "listing_status_channel_category_idx",
+            "columns": [
+                {
+                    "value": "status",
+                    "isExpression": false
+                },
+                {
+                    "value": "channel",
+                    "isExpression": false
+                },
+                {
+                    "value": "category",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "listing",
+            "name": "listing_partner_id_idx",
+            "columns": [
+                {
+                    "value": "partner_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "location",
+            "name": "location_user_id_unique",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": true,
+            "where": "\"location\".\"deleted_at\" IS NULL",
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "notificationdevice_user_id_token_unique",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                },
+                {
+                    "value": "token",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": true,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "reservation",
+            "name": "reservation_consumer_id_status_idx",
+            "columns": [
+                {
+                    "value": "consumer_id",
+                    "isExpression": false
+                },
+                {
+                    "value": "status",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "reservation",
+            "name": "reservation_partner_id_status_idx",
+            "columns": [
+                {
+                    "value": "partner_id",
+                    "isExpression": false
+                },
+                {
+                    "value": "status",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "reservation",
+            "name": "reservation_listing_id_idx",
+            "columns": [
+                {
+                    "value": "listing_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "account",
+            "name": "fk_account_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "CASCADE",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "auditlog",
+            "name": "fk_auditlog_actor_id_user_id_fk",
+            "columns": ["actor_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "distribution",
+            "name": "fk_distribution_listing_id_listing_id_fk",
+            "columns": ["listing_id"],
+            "tableTo": "listing",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "distribution",
+            "name": "fk_distribution_partner_id_user_id_fk",
+            "columns": ["partner_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "distribution",
+            "name": "fk_distribution_recipient_id_user_id_fk",
+            "columns": ["recipient_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "distribution",
+            "name": "fk_distribution_volunteer_id_user_id_fk",
+            "columns": ["volunteer_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "donationquota",
+            "name": "fk_donationquota_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "favorite",
+            "name": "fk_favorite_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "favorite",
+            "name": "fk_favorite_partner_id_user_id_fk",
+            "columns": ["partner_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "kyc",
+            "name": "fk_kyc_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "kyc",
+            "name": "fk_kyc_reviewed_by_user_id_fk",
+            "columns": ["reviewed_by"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "kycdocument",
+            "name": "fk_kycdocument_kyc_id_kyc_id_fk",
+            "columns": ["kyc_id"],
+            "tableTo": "kyc",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "listing",
+            "name": "fk_listing_partner_id_user_id_fk",
+            "columns": ["partner_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "location",
+            "name": "fk_location_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "fk_notificationdevice_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "fk_notificationpreference_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "payment",
+            "name": "fk_payment_reservation_id_reservation_id_fk",
+            "columns": ["reservation_id"],
+            "tableTo": "reservation",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "pin",
+            "name": "fk_pin_reservation_id_reservation_id_fk",
+            "columns": ["reservation_id"],
+            "tableTo": "reservation",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "receipt",
+            "name": "fk_receipt_reservation_id_reservation_id_fk",
+            "columns": ["reservation_id"],
+            "tableTo": "reservation",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "receipt",
+            "name": "fk_receipt_partner_id_user_id_fk",
+            "columns": ["partner_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "receipt",
+            "name": "fk_receipt_consumer_id_user_id_fk",
+            "columns": ["consumer_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_listing_id_listing_id_fk",
+            "columns": ["listing_id"],
+            "tableTo": "listing",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_partner_id_user_id_fk",
+            "columns": ["partner_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_consumer_id_user_id_fk",
+            "columns": ["consumer_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_location_id_location_id_fk",
+            "columns": ["location_id"],
+            "tableTo": "location",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_payment_id_payment_id_fk",
+            "columns": ["payment_id"],
+            "tableTo": "payment",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_pin_id_pin_id_fk",
+            "columns": ["pin_id"],
+            "tableTo": "pin",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "reservation",
+            "name": "fk_reservation_receipt_id_receipt_id_fk",
+            "columns": ["receipt_id"],
+            "tableTo": "receipt",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "NO ACTION",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "session",
+            "name": "fk_session_user_id_user_id_fk",
+            "columns": ["user_id"],
+            "tableTo": "user",
+            "columnsTo": ["id"],
+            "onUpdate": "NO ACTION",
+            "onDelete": "CASCADE",
+            "nameExplicit": false,
+            "entityType": "fks"
+        },
+        {
+            "table": "account",
+            "name": "account_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "auditlog",
+            "name": "auditlog_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "distribution",
+            "name": "distribution_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "donationquota",
+            "name": "donationquota_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "favorite",
+            "name": "favorite_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "kyc",
+            "name": "kyc_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "kycdocument",
+            "name": "kycdocument_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "listing",
+            "name": "listing_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "location",
+            "name": "location_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "notificationdevice",
+            "name": "notificationdevice_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "notificationpreference_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "ordersequence",
+            "name": "ordersequence_pk",
+            "columns": ["scope"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "payment",
+            "name": "payment_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "pin",
+            "name": "pin_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "receipt",
+            "name": "receipt_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "reservation",
+            "name": "reservation_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "session",
+            "name": "session_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "user",
+            "name": "user_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "verification",
+            "name": "verification_pk",
+            "columns": ["id"],
+            "nameExplicit": false,
+            "entityType": "pks"
+        },
+        {
+            "table": "notificationpreference",
+            "name": "notificationpreference_user_id_unique",
+            "columns": ["user_id"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "payment",
+            "name": "payment_reservation_id_unique",
+            "columns": ["reservation_id"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "payment",
+            "name": "payment_xendit_session_id_unique",
+            "columns": ["xendit_session_id"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "pin",
+            "name": "pin_reservation_id_unique",
+            "columns": ["reservation_id"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "receipt",
+            "name": "receipt_reservation_id_unique",
+            "columns": ["reservation_id"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "reservation",
+            "name": "reservation_order_code_unique",
+            "columns": ["order_code"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "session",
+            "name": "session_token_unique",
+            "columns": ["token"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        },
+        {
+            "table": "user",
+            "name": "user_email_unique",
+            "columns": ["email"],
+            "nameExplicit": false,
+            "entityType": "uniques"
+        }
+    ],
+    "renames": []
+}

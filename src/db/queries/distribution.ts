@@ -42,7 +42,13 @@ export async function createDistribution(
     const [recipient] = await db
         .select({ id: user.id })
         .from(user)
-        .where(and(eq(user.id, input.recipientId), eq(user.role, "verifiedRecipient")))
+        .where(
+            and(
+                eq(user.id, input.recipientId),
+                eq(user.role, "verifiedRecipient"),
+                isNull(user.deletedAt),
+            ),
+        )
         .limit(1);
     if (!recipient) {
         return null;

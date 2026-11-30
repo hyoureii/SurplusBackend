@@ -43,7 +43,7 @@ export async function listMyFavorites(
     const itemsQuery = db
         .select(favoriteListSelection)
         .from(favorite)
-        .innerJoin(user, eq(favorite.partnerId, user.id))
+        .innerJoin(user, and(eq(favorite.partnerId, user.id), isNull(user.deletedAt)))
         .innerJoin(
             location,
             and(eq(location.userId, favorite.partnerId), isNull(location.deletedAt)),

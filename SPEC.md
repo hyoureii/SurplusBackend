@@ -62,7 +62,8 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 
 #### 0.2.3 Environment variables
 
-- `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are required. `BETTER_AUTH_URL` is optional
+- `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PIN_HASH_SECRET` are required. `BETTER_AUTH_URL` is the worker's public origin, set so Better Auth never derives its base URL from the incoming request
+- `PIN_HASH_SECRET` keys the pickup pin HMAC. It is separate from `BETTER_AUTH_SECRET`, so rotating the auth secret never invalidates open pins
 - Locally the values live in `.env`, which wrangler loads as worker bindings
 - In production, secrets are set with `wrangler secret put`
 - `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
@@ -202,6 +203,9 @@ The actions for user and session resource defined below are the additinal ones.
 - The admin plugin's `roles` option replaces its defaults, so all five roles are defined explicitly
 - The `admin` role authorizes every action of every resource
 - The admin plugin adds `role`, `banned`, `banReason` and `banExpires` columns to the user table and `impersonatedBy` to the session table
+- Better Auth's built-in rate limiter is disabled with `rateLimit: { enabled: false }`. Rate limiting is a Cloudflare WAF rate limiting rule per 3.6, configured in the dashboard with no code
+- Only `user` is soft deleted among the Better Auth tables. It gains a nullable `deletedAt`. `session`, `account` and `verification` keep Better Auth's hard deletes, and the `session.userId` cascade stays since user rows are never hard deleted
+- `softDeleteUser` sets `deletedAt` and hard deletes the user's sessions in one batch. A `session.create.before` database hook refuses new sessions for soft deleted users, so sign-in fails with `401`. User reads and partner joins filter `user.deletedAt IS NULL`
 
 ### 1.3 Auth Gates
 
@@ -456,7 +460,7 @@ Append only, immutable, never soft deleted.
 - A conditional write that must abort its batch computes its new value through a guarded subquery, which yields `NULL` and trips the `NOT NULL` constraint when the condition fails. Query functions catch only constraint errors from a batch and return `null`, every other error is rethrown
 - D1's batch maps joined rows positionally by column name, so two joined columns sharing a name collide. Joined selections alias such columns with `sql\`...\`.as(...)`
 - The order sequence row is created lazily per scope with `nextNumber = 0` and incremented in the same batch, so the first code of a scope is `DS-0001` or `DN-0001`
-- Pin hashes are a plain SHA-256 hex digest of the 6 digit pin through `crypto.subtle`. The pin is random, single purpose and capped at `PIN_MAX_ATTEMPTS`, an HMAC with a server secret is a later upgrade
+- Pin hashes are a hex HMAC-SHA256 of the 6 digit pin keyed with `PIN_HASH_SECRET`, computed by `hashPin` in `src/lib/pin.ts` through `crypto.subtle`. The query layer holds no secrets, so the api layer hashes the pin and passes `pinHash` to `createDonationReservation`, which returns the reservation with its `pinId`
 - D1 has no interactive transactions. Single writes are atomic on their own. Multi-statement write units run through `db.batch([...])`, which executes in order as one implicit transaction and rolls back together
 - Race safety comes from conditional updates. Quota consumption is `UPDATE ... SET used = used + 1 WHERE userId = ? AND day = ? AND used < 30 RETURNING used`, the order sequence is `UPDATE ordersequence SET nextNumber = nextNumber + 1 WHERE scope = ? RETURNING nextNumber`. D1 serializes writes through a single writer, so a failed condition rolls back the whole batch
 - Reads always filter `deletedAt IS NULL`. Browse queries also filter `status = 'active'`, `remainingQty > 0` and `safeUntil > now`
@@ -636,6 +640,7 @@ One-time setup per environment:
 - One public R2 bucket for `STORAGE`, served through an R2 custom domain, `surplus-storage.hyourei.com` for production and `staging-surplus-storage.hyourei.com` for staging, each the value of that env's `STORAGE_PUBLIC_BASE_URL` var. The `r2.dev` public URL is rate limited and is not used
 - One private R2 bucket for `KYC_STORAGE`, with no custom domain and the `r2.dev` URL left disabled. Nothing reads it except through presigned GET URLs per 2.3
 - One R2 S3 API token with Object Read and Write on both buckets of that env and no other bucket. Its credentials become the values of `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, used by the presign endpoints per 2.4.1 and 2.4.7 and by the document URLs per 2.3
+- One WAF rate limiting rule on the worker's custom domain, matching `/auth/*` and keyed per IP, configured in the dashboard. It replaces Better Auth's built-in limiter per 1.2.3
 - One Cloudflare API token for CI with Workers Scripts edit and D1 edit permissions. Its value and the account id live as the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
 
 ### 3.3 Deploy pipeline
@@ -653,8 +658,8 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 
 ### 3.4 Secrets and vars
 
-- Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
-- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and `PAYMENT_RETURN_URL_BASE` per 2.4.3, both HTTPS. `BETTER_AUTH_URL` stays optional per 0.2.3
+- Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
+- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and `PAYMENT_RETURN_URL_BASE` per 2.4.3, both HTTPS. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
 - Both environments run Xendit development mode keys today. At launch, the production values of `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN` swap to the live mode values of the same account once it is verified, no code change
 
 ### 3.5 External registrations

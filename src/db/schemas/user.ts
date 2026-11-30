@@ -16,6 +16,7 @@ export const user = sqliteTable("user", {
     banExpires: integer("ban_expires", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
 });
 
 export const userInsertSchema = z.object({
@@ -33,4 +34,5 @@ export const userInsertSchema = z.object({
     banExpires: z.date().nullish(),
     createdAt: z.date(),
     updatedAt: z.date(),
+    deletedAt: z.date().nullish(),
 });

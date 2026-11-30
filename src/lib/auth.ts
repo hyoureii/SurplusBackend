@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin } from "better-auth/plugins/admin";
 import { bearer } from "better-auth/plugins/bearer";
 import { createDb } from "@/db/db";
+import { readUserById } from "@/db/queries/user";
 import { account } from "@/db/schemas/account";
 import { session } from "@/db/schemas/session";
 import { user } from "@/db/schemas/user";
@@ -37,6 +38,19 @@ export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
                 lastKnownAt: {
                     type: "date",
                     required: false,
+                },
+            },
+        },
+        rateLimit: {
+            enabled: false,
+        },
+        databaseHooks: {
+            session: {
+                create: {
+                    before: async (newSession) => {
+                        const owner = await readUserById(db, newSession.userId);
+                        return owner !== null;
+                    },
                 },
             },
         },

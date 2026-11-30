@@ -77,7 +77,7 @@ export async function listPartnerLocations(db: Database): Promise<PartnerLocatio
         .from(location)
         .innerJoin(user, eq(location.userId, user.id))
         .where(
-            and(isNull(location.deletedAt), eq(user.role, "donorPartner")),
+            and(isNull(location.deletedAt), eq(user.role, "donorPartner"), isNull(user.deletedAt)),
         )) as PartnerLocationRow[];
 }
 
@@ -87,6 +87,10 @@ export async function listRecipientLocations(db: Database): Promise<PartnerLocat
         .from(location)
         .innerJoin(user, eq(location.userId, user.id))
         .where(
-            and(isNull(location.deletedAt), eq(user.role, "verifiedRecipient")),
+            and(
+                isNull(location.deletedAt),
+                eq(user.role, "verifiedRecipient"),
+                isNull(user.deletedAt),
+            ),
         )) as PartnerLocationRow[];
 }

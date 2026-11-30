@@ -16,7 +16,6 @@ import {
     sequenceUpsertStatement,
 } from "@/db/queries/ordersequence";
 import {
-    hashPin,
     invalidatePinStatement,
     lockPinStatement,
     pinInsertStatement,
@@ -84,7 +83,7 @@ export type CreateReservationInput = {
     now: Date;
 };
 
-export type CreateDonationReservationInput = CreateReservationInput & { pin: string };
+export type CreateDonationReservationInput = CreateReservationInput & { pinHash: string };
 
 function clampPickupBy(pickupBy: Date | undefined, safeUntil: Date): Date {
     if (!pickupBy || pickupBy > safeUntil) {
@@ -228,15 +227,10 @@ export async function createDiscountReservation(
     }
 }
 
-export type CreateDonationReservationResult = {
-    reservation: Reservation;
-    pin: string;
-};
-
 export async function createDonationReservation(
     db: Database,
     input: CreateDonationReservationInput,
-): Promise<CreateDonationReservationResult | null> {
+): Promise<Reservation | null> {
     const target = await readReservableListing(db, "donation", input.listingId);
     if (!target) {
         return null;
@@ -245,7 +239,6 @@ export async function createDonationReservation(
     const day = utcDay(now);
     const reservationId = crypto.randomUUID();
     const pinId = crypto.randomUUID();
-    const pinHash = await hashPin(input.pin);
     const pickupBy = clampPickupBy(input.pickupBy, target.safeUntil);
     try {
         const results = await runBatch(db, [
@@ -274,16 +267,13 @@ export async function createDonationReservation(
             pinInsertStatement(db, {
                 id: pinId,
                 reservationId,
-                pinHash,
+                pinHash: input.pinHash,
                 now,
             }),
             db.update(reservation).set({ pinId }).where(eq(reservation.id, reservationId)),
         ]);
-        const reservationRow = (results[5] as Reservation[])[0];
-        if (!reservationRow) {
-            return null;
-        }
-        return { reservation: reservationRow, pin: input.pin };
+        const created = (results[5] as Reservation[])[0];
+        return created ? { ...created, pinId } : null;
     } catch (error) {
         if (isConstraintError(error)) {
             return null;

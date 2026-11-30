@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createDb, runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
 import { readDonationQuotaForDay, utcDay } from "./donationquota";
-import { hashPin, readPinByReservationId, readReservationPinState } from "./pin";
+import { readPinByReservationId, readReservationPinState } from "./pin";
+import { hashPin } from "@/lib/pin";
 import {
     cancelReservation,
     completeValidatedReservation,
@@ -30,6 +31,7 @@ beforeAll(async () => {
 });
 
 const NOW = new Date("2026-06-01T10:00:00Z");
+const PIN_SECRET = "test-pin-secret";
 const LATER = new Date("2026-06-05T10:00:00Z");
 
 function uniqueToken(prefix: string): string {
@@ -149,13 +151,12 @@ describe("createReservation", () => {
             listingId,
             consumerId: recipientId,
             qty: 1,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
-        expect(created?.reservation.status).toBe("confirmed");
-        expect(created?.reservation.orderCode).toMatch(/^DN-\d{4}$/);
-        expect(created?.reservation.totalPrice).toBe(0);
-        expect(created?.pin).toBe("123456");
+        expect(created?.status).toBe("confirmed");
+        expect(created?.orderCode).toMatch(/^DN-\d{4}$/);
+        expect(created?.totalPrice).toBe(0);
         expect(await readListingQty(db, listingId)).toBe((before ?? 0) - 1);
 
         const quota = await readDonationQuotaForDay(db, recipientId, utcDay(NOW));
@@ -164,8 +165,8 @@ describe("createReservation", () => {
         if (!created) {
             throw new Error("seed failed");
         }
-        const pinRow = await readPinByReservationId(db, created.reservation.id);
-        expect(pinRow?.pinHash).toBe(await hashPin("123456"));
+        const pinRow = await readPinByReservationId(db, created.id);
+        expect(pinRow?.pinHash).toBe(await hashPin(PIN_SECRET, "123456"));
         expect(pinRow?.locked).toBe(false);
     });
 
@@ -182,7 +183,7 @@ describe("createReservation", () => {
             listingId,
             consumerId: recipientId,
             qty: 2,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
         expect(created).toBeNull();
@@ -212,7 +213,7 @@ describe("createReservation", () => {
             listingId,
             consumerId: recipientId,
             qty: 1,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
         expect(created).toBeNull();
@@ -274,21 +275,21 @@ describe("cancelReservation", () => {
             listingId,
             consumerId: recipientId,
             qty: 2,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
         if (!created) {
             throw new Error("seed failed");
         }
 
-        const cancelled = await cancelReservation(db, created.reservation.id, NOW);
+        const cancelled = await cancelReservation(db, created.id, NOW);
         expect(cancelled?.status).toBe("cancelled");
         expect(await readListingQty(db, listingId)).toBe(5);
         const quotaAfter = await readDonationQuotaForDay(db, recipientId, utcDay(NOW));
         expect(quotaAfter?.used).toBe(0);
-        const pinRow = await readPinByReservationId(db, created.reservation.id);
+        const pinRow = await readPinByReservationId(db, created.id);
         expect(pinRow).toBeNull();
-        expect(await cancelReservation(db, created.reservation.id, NOW)).toBeNull();
+        expect(await cancelReservation(db, created.id, NOW)).toBeNull();
     });
 
     it("cancels a pending discount claim and restores stock", async () => {
@@ -368,13 +369,13 @@ describe("pin validation state", () => {
             listingId,
             consumerId: recipientId,
             qty: 1,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
         if (!created) {
             throw new Error("seed failed");
         }
-        const reservationId = created.reservation.id;
+        const reservationId = created.id;
 
         for (let attempt = 1; attempt <= 4; attempt += 1) {
             const result = await recordFailedPinAttempt(db, reservationId, NOW);
@@ -400,13 +401,13 @@ describe("pin validation state", () => {
             listingId,
             consumerId: recipientId,
             qty: 1,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
         if (!created) {
             throw new Error("seed failed");
         }
-        const reservationId = created.reservation.id;
+        const reservationId = created.id;
         for (let attempt = 0; attempt < 5; attempt += 1) {
             await recordFailedPinAttempt(db, reservationId, NOW);
         }
@@ -427,16 +428,16 @@ describe("pin validation state", () => {
             listingId,
             consumerId: recipientId,
             qty: 1,
-            pin: "123456",
+            pinHash: await hashPin(PIN_SECRET, "123456"),
             now: NOW,
         });
         if (!created) {
             throw new Error("seed failed");
         }
-        const completed = await completeValidatedReservation(db, created.reservation.id, NOW);
+        const completed = await completeValidatedReservation(db, created.id, NOW);
         expect(completed?.reservation.status).toBe("completed");
         expect(completed?.receiptId).toBeTruthy();
-        expect(await readPinByReservationId(db, created.reservation.id)).toBeNull();
-        expect(await completeValidatedReservation(db, created.reservation.id, NOW)).toBeNull();
+        expect(await readPinByReservationId(db, created.id)).toBeNull();
+        expect(await completeValidatedReservation(db, created.id, NOW)).toBeNull();
     });
 });

@@ -168,7 +168,7 @@ export async function browseListings(
     const itemsQuery = db
         .select(browseSelection)
         .from(listing)
-        .innerJoin(user, eq(listing.partnerId, user.id))
+        .innerJoin(user, and(eq(listing.partnerId, user.id), isNull(user.deletedAt)))
         .innerJoin(
             location,
             and(eq(location.userId, listing.partnerId), isNull(location.deletedAt)),
@@ -197,7 +197,7 @@ export async function readListingDetailById(
     const [row] = await db
         .select(browseSelection)
         .from(listing)
-        .innerJoin(user, eq(listing.partnerId, user.id))
+        .innerJoin(user, and(eq(listing.partnerId, user.id), isNull(user.deletedAt)))
         .innerJoin(
             location,
             and(eq(location.userId, listing.partnerId), isNull(location.deletedAt)),

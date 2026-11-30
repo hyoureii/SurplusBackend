@@ -14,7 +14,8 @@ export default defineConfig({
                     BETTER_AUTH_SECRET: "test-secret",
                     GOOGLE_CLIENT_ID: "test-client-id",
                     GOOGLE_CLIENT_SECRET: "test-client-secret",
-                    BETTER_AUTH_URL: "http://localhost:8787"
+                    BETTER_AUTH_URL: "http://localhost:8787",
+                    PIN_HASH_SECRET: "test-pin-secret"
                 }
             }
         }))
