@@ -71,6 +71,7 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - In production, secrets are set with `wrangler secret put`
 - `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
 - `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` sign presigned URLs through the R2 S3-compatible API, PUT URLs for uploads into both buckets and GET URLs for reads from `KYC_STORAGE`. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes `STORAGE` object keys into public URLs for responses. `KYC_STORAGE` has no public base URL
+- `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` build the S3 endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>/<key>` that presigned URLs target. Signing uses the `aws4fetch` library with query-string signing, so no AWS SDK is bundled. `src/lib/storage.ts` owns presigning and public URL resolution
 - `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is optional and builds the HTTPS success and cancel return URLs the webview deep-links back to
 
 ### 0.3 Code Smells
@@ -375,6 +376,7 @@ A donation delivery opened by a partner and grabbed by a volunteer. It is an ent
 - `partnerId` text notNull, references `user.id`
 - `recipientId` text notNull, references `user.id`, the verifiedRecipient receiving the delivery
 - `volunteerId` text, references `user.id`, null until a volunteer accepts
+- `qty` integer notNull, default 1, the number of units this delivery carries. Creating the distribution holds exactly `qty` units of the listing and cancelling restores the same amount
 - `status` text notNull, enum `open` | `accepted` | `pickedup` | `delivered` | `cancelled`, default `open`
 - `acceptedAt`, `pickedUpAt`, `deliveredAt` integer timestamps, null until the matching transition
 - `createdAt`, `deletedAt`
@@ -476,7 +478,9 @@ Append only, immutable, never soft deleted.
 - D1 has no interactive transactions. Single writes are atomic on their own. Multi-statement write units run through `db.batch([...])`, which executes in order as one implicit transaction and rolls back together
 - Race safety comes from conditional updates. Quota consumption is `UPDATE ... SET used = used + 1 WHERE userId = ? AND day = ? AND used < 30 RETURNING used`, the order sequence is `UPDATE ordersequence SET nextNumber = nextNumber + 1 WHERE scope = ? RETURNING nextNumber`. D1 serializes writes through a single writer, so a failed condition rolls back the whole batch
 - Reads always filter `deletedAt IS NULL`. Browse queries also filter `status = 'active'`, `remainingQty > 0` and `safeUntil > now`
-- Expiry is lazy, there is no cron job. Whenever an endpoint reads or mutates a row past its deadline, the same batch performs the transition before responding. A `pending` reservation past `pickupBy` flips to `expired` and restores stock and quota, a listing past `safeUntil` flips to `expired`
+- Expiry is lazy, there is no cron job. Whenever an endpoint reads or mutates a row past its deadline, the same batch performs the transition before responding. A reservation past `pickupBy` flips to `expired` and restores stock and quota, a listing past `safeUntil` flips to `expired`
+- Both `pending` and `confirmed` reservations expire this way. A confirmed reservation that nobody picked up by `pickupBy` releases its stock and quota and its pin stops validating, so `validate` on it returns `409`. A paid discount order is not auto-refunded, the payment row stays `completed` and the money is reconciled manually per 2.4.2
+- Every mutation endpoint, meaning every non-GET route, writes exactly one `auditlog` row. The row is appended inside the same `db.batch` as the mutation, so a rolled back mutation leaves no audit row behind. Query functions that mutate therefore take the audit entry as an argument and return it with the row. The audit insert is itself guarded with `WHERE changes() > 0`, so a conditional update that matched nothing records nothing
 - Stock decrements at creation for reservations on both channels and for distributions, and restores on cancel or expiry, always through the conditional updates above so two flows cannot oversell one listing
 - Pagination is limit/offset, default 20, max 50, with a paired count query in the same batch returning `total`
 - Reads spanning multiple tables for one endpoint run as one `db.batch` of selects, stitched in JS, never as N+1 loops
@@ -495,6 +499,8 @@ General rules:
 - R2 object keys in responses resolve to full URLs per 2.3, public URLs for `STORAGE` and presigned GET URLs for `KYC_STORAGE`
 - Successful creates return `201`
 - Lazy expiry per 2.3 runs inside every endpoint that touches an expired row before it responds
+- One file per endpoint group in `src/api/`, mounted on the `/api/v1` router in `src/index.ts`. Shared response helpers, meaning the zod error body, the list query parsing and the row to JSON mapping, live in `src/api/shared.ts`
+- Every non-GET route records an audit row per 2.3. The actor is the session user
 
 #### 2.4.1 listings
 
@@ -512,8 +518,8 @@ General rules:
     - `201`, `400` validation, `403` not a partner, `409` no location registered
 - `PATCH /listings/:id`: the owning partner only
     - editable: `title`, `description`, `promoFormat`, `originalPrice`, `discountedPrice`, `remainingQty`, `safeUntil`, `halal`, `category`, `allergens`, `hygienist`, `note`, `imageKey`
-    - `remainingQty` may not drop below outstanding reservations
-    - `200`, `403` not the owner, `409` quantity below outstanding
+    - `remainingQty` is the stock still available after outstanding reservations, which already decremented it per 2.3, so any value `>= 0` is valid
+    - `200`, `400` validation including a negative `remainingQty`, `403` not the owner
 - `POST /listings/:id/convert`: the owning partner, converts discount to donation
     - sets `channel` to `donation`, nulls `promoFormat` and `discountedPrice`, stamps `convertedAt`
     - `409` when the listing is not a discount listing or not `active`
@@ -534,8 +540,12 @@ General rules:
 - `GET /reservations/partner`: incoming orders for the partner's listings (`read:partner`)
 - `GET /reservations/:id`: the consumer or the owning partner, `404` otherwise
 - `POST /reservations/:id/cancel`: the consumer or the owning partner, from `pending` or `confirmed`
-    - restores stock, refunds the quota for donation claims, invalidates the pin, refunds payment per 2.4.3 for settled discount orders
+    - restores stock, refunds the quota for donation claims, invalidates the pin
+    - a settled discount order is not refunded. The reservation cancels and its stock returns, but the payment row stays `completed` and the money is reconciled manually outside the app
     - `409` in any other status
+- `POST /reservations/:id/pin`: the consumer, on a `confirmed` reservation that is not `locked`, on either channel
+    - generates a fresh 6 digit pin, replaces the stored hash per 2.3 and returns `{ "pin" }` once. The plain pin is never stored or returned again, so this is how a discount buyer gets their pin after payment and how any claimer recovers a lost one
+    - `403` not the consumer, `409` not `confirmed`, `423` locked
 - `POST /reservations/:id/validate`: the owning partner, body `{ "pin" }`
     - a wrong pin increments `pinAttempts` and returns `409`
     - reaching the cap sets `locked`, the endpoint returns `423` from then on
@@ -560,6 +570,7 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - handles `event: "payment_session.expired"` by flipping the payment row to `expired` and running the 2.3 expiry transition on the reservation, restoring stock
     - the flow is idempotent, Xendit retries webhooks up to six times with exponential backoff and can send duplicates. A repeat completed event on an already `confirmed` reservation returns `200` without side effects, out-of-order events are guarded by reading current state before transitioning
     - always acknowledges with `200` quickly, per Xendit's quick-acknowledgement guidance
+    - each processed event writes its audit row per 2.3 with the reservation's consumer as `actorId`, since Xendit has no user row. The action is `payment.complete` or `payment.expire` and the metadata is `{ "source": "xendit" }`. Duplicates write nothing
     - `200` on a processed or duplicate event, `403` on a bad callback token, `400` on an unparseable body
 - The client never treats the webview's return URL as proof of payment. It returns from the webview and polls `GET /reservations/:id` until the status flips to `confirmed`
 - Partner payouts are out of scope for now. When they land they use the normal Xendit Payouts API flow, creating payouts from the platform balance to partners' bank accounts or e-wallets, with `POST /payouts/webhook` receiving the status updates
@@ -671,7 +682,7 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 ### 3.4 Secrets and vars
 
 - Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
-- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and `PAYMENT_RETURN_URL_BASE` per 2.4.3, both HTTPS. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
+- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and `PAYMENT_RETURN_URL_BASE` per 2.4.3, both HTTPS, plus `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` per 0.2.3 matching that env's buckets of 3.1. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
 - Both environments run Xendit development mode keys today. At launch, the production values of `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN` swap to the live mode values of the same account once it is verified, no code change
 
 ### 3.5 External registrations
