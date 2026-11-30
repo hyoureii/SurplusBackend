@@ -1,15 +1,18 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import type { D1Migration } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
 import { createDb } from "@/db/db";
 import type { Database } from "@/db/db";
 import {
-    completePayment,
-    expirePayment,
+    completePaymentSession,
+    expirePaymentSession,
     readPaymentByReservation,
     storePaymentWebhookPayload,
     upsertPaymentSession,
 } from "./payment";
+import { readPinByReservationId } from "./pin";
+import { auditlog } from "@/db/schemas/auditlog";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { location } from "@/db/schemas/location";
 import { reservation } from "@/db/schemas/reservation";
@@ -79,71 +82,176 @@ async function seedReservation(db: Database) {
         createdAt: NOW,
         updatedAt: NOW,
     });
-    return reservationId;
+    return { reservationId, consumerId, listingId: listingValues.id };
+}
+
+function audit(actorId: string, action: string) {
+    return { actorId, action, resource: "reservation", metadata: { source: "xendit" } };
+}
+
+async function auditActions(db: Database, reservationId: string) {
+    const rows = await db
+        .select({ action: auditlog.action })
+        .from(auditlog)
+        .where(eq(auditlog.resourceId, reservationId));
+    return rows.map((row) => row.action).sort();
+}
+
+async function readReservation(db: Database, reservationId: string) {
+    const [row] = await db.select().from(reservation).where(eq(reservation.id, reservationId));
+    return row;
 }
 
 describe("payments", () => {
-    it("keeps one row per reservation across session retries", async () => {
+    it("keeps one row per reservation across session retries and links it", async () => {
         const db = createDb(env.DB);
-        const reservationId = await seedReservation(db);
-        const first = await upsertPaymentSession(db, {
-            reservationId,
-            xenditSessionId: `session-${crypto.randomUUID()}`,
-            grossAmount: 20000,
-            now: NOW,
-        });
+        const { reservationId, consumerId } = await seedReservation(db);
+        const first = await upsertPaymentSession(
+            db,
+            {
+                reservationId,
+                xenditSessionId: `session-${crypto.randomUUID()}`,
+                grossAmount: 20000,
+                now: NOW,
+            },
+            audit(consumerId, "payment.create"),
+        );
         expect(first).toMatchObject({ status: "pending" });
 
-        const retried = await upsertPaymentSession(db, {
-            reservationId,
-            xenditSessionId: `session-${crypto.randomUUID()}`,
-            grossAmount: 20000,
-            now: NOW,
-        });
+        const retried = await upsertPaymentSession(
+            db,
+            {
+                reservationId,
+                xenditSessionId: `session-${crypto.randomUUID()}`,
+                grossAmount: 20000,
+                now: NOW,
+            },
+            audit(consumerId, "payment.create"),
+        );
         expect(retried?.id).toBe(first?.id);
         expect((await readPaymentByReservation(db, reservationId))?.status).toBe("pending");
+        expect((await readReservation(db, reservationId))?.paymentId).toBe(first?.id);
+        expect(await auditActions(db, reservationId)).toEqual(["payment.create", "payment.create"]);
     });
 
-    it("transitions status once and stores webhook payloads", async () => {
+    it("completes once: payment, reservation and pin in one batch", async () => {
         const db = createDb(env.DB);
-        const reservationId = await seedReservation(db);
+        const { reservationId, consumerId } = await seedReservation(db);
         const session = `session-${crypto.randomUUID()}`;
-        await upsertPaymentSession(db, {
+        await upsertPaymentSession(
+            db,
+            { reservationId, xenditSessionId: session, grossAmount: 20000, now: NOW },
+            audit(consumerId, "payment.create"),
+        );
+        const input = {
             reservationId,
             xenditSessionId: session,
-            grossAmount: 20000,
+            xenditPaymentId: "pay-1",
+            rawPayload: "{}",
+            pinHash: "hash",
             now: NOW,
-        });
+        };
+        const completed = await completePaymentSession(
+            db,
+            input,
+            audit(consumerId, "payment.complete"),
+        );
+        expect(completed).toMatchObject({ status: "completed", xenditPaymentId: "pay-1" });
+        const confirmed = await readReservation(db, reservationId);
+        expect(confirmed?.status).toBe("confirmed");
+        expect((await readPinByReservationId(db, reservationId))?.id).toBe(confirmed?.pinId);
 
+        expect(
+            await completePaymentSession(
+                db,
+                { ...input, xenditPaymentId: "pay-2" },
+                audit(consumerId, "payment.complete"),
+            ),
+        ).toBeNull();
+        expect(
+            await expirePaymentSession(
+                db,
+                { reservationId, xenditSessionId: session, rawPayload: "x", now: NOW },
+                audit(consumerId, "payment.expire"),
+            ),
+        ).toBeNull();
+        expect((await readReservation(db, reservationId))?.status).toBe("confirmed");
+        expect(await auditActions(db, reservationId)).toEqual([
+            "payment.complete",
+            "payment.create",
+        ]);
+    });
+
+    it("ignores a stale session id", async () => {
+        const db = createDb(env.DB);
+        const { reservationId, consumerId } = await seedReservation(db);
+        await upsertPaymentSession(
+            db,
+            {
+                reservationId,
+                xenditSessionId: `session-${crypto.randomUUID()}`,
+                grossAmount: 20000,
+                now: NOW,
+            },
+            audit(consumerId, "payment.create"),
+        );
+        expect(
+            await completePaymentSession(
+                db,
+                {
+                    reservationId,
+                    xenditSessionId: "stale",
+                    xenditPaymentId: "pay-1",
+                    rawPayload: "{}",
+                    pinHash: "hash",
+                    now: NOW,
+                },
+                audit(consumerId, "payment.complete"),
+            ),
+        ).toBeNull();
+        expect((await readReservation(db, reservationId))?.status).toBe("pending");
+        expect(await readPinByReservationId(db, reservationId)).toBeNull();
+    });
+
+    it("expires once, expiring the pending reservation and restoring stock", async () => {
+        const db = createDb(env.DB);
+        const { reservationId, consumerId, listingId } = await seedReservation(db);
+        const session = `session-${crypto.randomUUID()}`;
+        await upsertPaymentSession(
+            db,
+            { reservationId, xenditSessionId: session, grossAmount: 20000, now: NOW },
+            audit(consumerId, "payment.create"),
+        );
+        const input = { reservationId, xenditSessionId: session, rawPayload: "e", now: NOW };
+        expect(
+            (await expirePaymentSession(db, input, audit(consumerId, "payment.expire")))?.status,
+        ).toBe("expired");
+        expect((await readReservation(db, reservationId))?.status).toBe("expired");
+        const [row] = await db.select().from(listing).where(eq(listing.id, listingId));
+        expect(row?.remainingQty).toBe(7);
+        expect(
+            await expirePaymentSession(db, input, audit(consumerId, "payment.expire")),
+        ).toBeNull();
+        const [again] = await db.select().from(listing).where(eq(listing.id, listingId));
+        expect(again?.remainingQty).toBe(7);
+        expect(await auditActions(db, reservationId)).toEqual(["payment.create", "payment.expire"]);
+    });
+
+    it("stores webhook payloads", async () => {
+        const db = createDb(env.DB);
+        const { reservationId, consumerId } = await seedReservation(db);
+        await upsertPaymentSession(
+            db,
+            {
+                reservationId,
+                xenditSessionId: `session-${crypto.randomUUID()}`,
+                grossAmount: 20000,
+                now: NOW,
+            },
+            audit(consumerId, "payment.create"),
+        );
         expect((await storePaymentWebhookPayload(db, reservationId, "{}", NOW))?.rawPayload).toBe(
             "{}",
         );
-
-        const completed = await completePayment(db, reservationId, {
-            xenditPaymentId: "pay-1",
-            rawPayload: '{"event":"payment_session.completed"}',
-            now: NOW,
-        });
-        expect(completed).toMatchObject({ status: "completed", xenditPaymentId: "pay-1" });
-
-        const duplicate = await completePayment(db, reservationId, {
-            xenditPaymentId: "pay-2",
-            rawPayload: "dup",
-            now: NOW,
-        });
-        expect(duplicate).toBeNull();
-
-        expect(await expirePayment(db, reservationId, { rawPayload: "x", now: NOW })).toBeNull();
-
-        const expiredReservationId = await seedReservation(db);
-        await upsertPaymentSession(db, {
-            reservationId: expiredReservationId,
-            xenditSessionId: `session-${crypto.randomUUID()}`,
-            grossAmount: 1000,
-            now: NOW,
-        });
-        expect(
-            (await expirePayment(db, expiredReservationId, { rawPayload: "e", now: NOW }))?.status,
-        ).toBe("expired");
     });
 });

@@ -514,12 +514,18 @@ export function expireReservationStatements(
     item: ExpiringReservation,
     now: Date,
     fromStatuses: ReservationStatus[] = expirableStatuses,
+    guard?: SQL,
 ): BatchItem<"sqlite">[] {
+    const flipCondition = and(
+        eq(reservation.id, item.id),
+        inArray(reservation.status, fromStatuses),
+        guard,
+    );
     const activeGuard: SQL = exists(
         db
             .select({ one: sql`1` })
             .from(reservation)
-            .where(and(eq(reservation.id, item.id), inArray(reservation.status, fromStatuses))),
+            .where(flipCondition),
     );
     const statements: BatchItem<"sqlite">[] = [
         restoreListingStockStatement(db, item.listingId, item.qty, now, activeGuard),
@@ -540,7 +546,7 @@ export function expireReservationStatements(
         db
             .update(reservation)
             .set({ status: "expired", updatedAt: now })
-            .where(and(eq(reservation.id, item.id), inArray(reservation.status, fromStatuses)))
+            .where(flipCondition)
             .returning({ id: reservation.id }),
     );
     return statements;

@@ -41,7 +41,7 @@ const createReservationSchema = z.strictObject({
 
 const validateSchema = z.strictObject({ pin: z.string().regex(/^\d{6}$/) });
 
-export function reservationBody(row: Reservation) {
+function reservationBody(row: Reservation) {
     return serializeRow(row);
 }
 

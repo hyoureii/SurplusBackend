@@ -594,6 +594,14 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - always acknowledges with `200` quickly, per Xendit's quick-acknowledgement guidance
     - each processed event writes its audit row per 2.3 with the reservation's consumer as `actorId`, since Xendit has no user row. The action is `payment.complete` or `payment.expire` and the metadata is `{ "source": "xendit" }`. Duplicates write nothing
     - `200` on a processed or duplicate event, `403` on a bad callback token, `400` on an unparseable body
+- Implementation decisions:
+    - Routes live in `src/api/payments.ts`. The Xendit client lives in `src/lib/xendit.ts`, which parses the session response and the webhook body with zod
+    - `pay` needs `reservation:create:discount`, returns `404` on a missing reservation before the ownership check, and returns `502 { "error" }` when Xendit rejects the session or answers with an unexpected body. Nothing is written in that case
+    - `pay` stores the session through one batch that upserts the payment row, sets `reservation.paymentId` and writes a `payment.create` audit row with metadata `{ sessionId }`
+    - The webhook trusts an event only when `data.reference_id` maps to a reservation, `data.amount` equals its `totalPrice`, and `data.payment_session_id` equals the payment row's current `xenditSessionId`. An event that fails any of these is acknowledged with `200` and changes nothing, so a superseded session cannot confirm or expire a retried order
+    - The completed event runs one batch: payment `pending` to `completed`, reservation `pending` to `confirmed`, a fresh pin row, `reservation.pinId`, and the audit row. Each step is guarded on the previous one, so a duplicate or out-of-order event matches nothing. The plain pin is discarded and the buyer fetches theirs through `POST /reservations/:id/pin`
+    - The expired event runs one batch: the 2.3 expiry statements for a `pending` reservation, guarded on the payment still being `pending` for that session, the payment flip to `expired`, and the audit row. An expired event after a completed one changes nothing
+    - `rawPayload` is written only by a processed event. Ignored and duplicate events leave the stored payload unchanged, keeping duplicates free of side effects
 - The client never treats the webview's return URL as proof of payment. It returns from the webview and polls `GET /reservations/:id` until the status flips to `confirmed`
 - Partner payouts are out of scope for now. When they land they use the normal Xendit Payouts API flow, creating payouts from the platform balance to partners' bank accounts or e-wallets, with `POST /payouts/webhook` receiving the status updates
 

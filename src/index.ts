@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { authRoutes } from "@/api/auth";
 import { listingRoutes } from "@/api/listings";
+import { paymentRoutes } from "@/api/payments";
 import { reservationRoutes } from "@/api/reservations";
 
 const app = new Hono<{ Bindings: CloudflareBindings }>();
@@ -12,5 +13,6 @@ app.get("/", (c) => {
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", listingRoutes);
 app.route("/api/v1", reservationRoutes);
+app.route("/api/v1", paymentRoutes);
 
 export default app;
