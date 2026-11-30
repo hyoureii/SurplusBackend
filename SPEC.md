@@ -717,6 +717,10 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 #### 2.4.12 audit log
 
 - `GET /audit`: admin only, filters `actorId`, `action` and `resource`, paginated, newest first
+- Implementation decisions:
+    - The route lives in `src/api/audit.ts`. Each filter is an exact match, an empty filter value is `400`, and omitting all three returns every row
+    - Items are the row with ISO timestamps and `metadata` parsed back from its stored JSON text, `null` when absent
+    - The route only reads, so it writes no audit row
 
 ## 3. Deployment
 

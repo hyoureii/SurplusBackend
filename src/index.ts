@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { auditRoutes } from "@/api/audit";
 import { authRoutes } from "@/api/auth";
 import { csrRoutes } from "@/api/csr";
 import { distributionRoutes } from "@/api/distributions";
@@ -30,5 +31,6 @@ app.route("/api/v1", donationQuotaRoutes);
 app.route("/api/v1", favoriteRoutes);
 app.route("/api/v1", notificationRoutes);
 app.route("/api/v1", csrRoutes);
+app.route("/api/v1", auditRoutes);
 
 export default app;
