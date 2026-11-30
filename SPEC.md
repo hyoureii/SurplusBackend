@@ -660,6 +660,14 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - `403` when `r2Key` does not start with `kyc/<userId>/` of the caller, so nobody registers a key minted for another user
     - `409` when `KYC_STORAGE.head(r2Key)` finds no object, so no row points at an upload that never happened
 - `GET /kyc/:id/documents`: the owner or admin, each document carries `url`, a presigned GET URL into `KYC_STORAGE` per 2.3. The URL expires after `KYC_DOCUMENT_URL_TTL_SECONDS`, and the client calls this endpoint again for a fresh one
+- Implementation decisions:
+    - Routes live in `src/api/kyc.ts`. Application bodies are the row with ISO timestamps. `GET /kyc/mine` and `GET /kyc` are paginated per 2.4, newest first, and `GET /kyc` rejects an unknown `status` with `400`
+    - `POST /kyc` checks the body (`400`), then the caller's role (`409`), then a pending application (`409`). `requestedRole` is one of `volunteer`, `verifiedRecipient` or `donorPartner`
+    - Supported document types are `image/jpeg`, `image/png`, `image/webp` and `application/pdf`. Presign and register both reject any other type with `400`
+    - `POST /kyc/:id/documents` checks in this order: body `400`, missing application `404`, caller not the applicant `403`, key outside `kyc/<callerId>/` `403`, application not `pending` `409`, missing object `409`. It returns `201` with the document row plus `url`
+    - `GET /kyc/:id/documents` returns `{ items }` without pagination. A caller who is neither the applicant nor holds `kycdocument:read` gets `403`, after the `404` check
+    - Approve checks `404`, then `409` when not pending, then `409` on incomplete documents. It calls `auth.api.setRole` with the admin's own request headers before the status flip, so a failed role grant leaves the application pending. Reject checks body `400`, then `404`, then `409` when not pending
+    - Audit actions are `kyc.submit`, `kyc.approve` and `kyc.reject` with `resource: "kyc"`, `kycdocument.upload` with `resource: "kycdocument"` and the document id, and `kycdocument.presign` with no `resourceId` and metadata `{ key, mimeType }`
 
 #### 2.4.8 donation quota
 

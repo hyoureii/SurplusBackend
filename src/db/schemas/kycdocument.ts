@@ -2,6 +2,8 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { kyc } from "./kyc";
 
+export const KYC_DOCUMENT_URL_TTL_SECONDS = 900;
+
 export const kycDocumentType = z.enum(["holderId", "businessLegality"]);
 
 export const kycdocument = sqliteTable(

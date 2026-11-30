@@ -33,22 +33,26 @@ async function seedKyc(db: Database) {
         createdAt: NOW,
         updatedAt: NOW,
     });
-    return kycId;
+    return { kycId, userId };
 }
 
 describe("kycdocuments", () => {
     it("inserts, lists by application and hides soft-deleted rows", async () => {
         const db: Database = createDb(env.DB);
-        const kycId = await seedKyc(db);
-        const created = await createKycDocument(db, {
-            id: crypto.randomUUID(),
-            kycId,
-            docType: "holderId",
-            r2Key: "kyc/documents/holder.png",
-            mimeType: "image/png",
-            sizeBytes: 1234,
-            createdAt: NOW,
-        });
+        const { kycId, userId: ownerId } = await seedKyc(db);
+        const created = await createKycDocument(
+            db,
+            {
+                id: crypto.randomUUID(),
+                kycId,
+                docType: "holderId",
+                r2Key: "kyc/documents/holder.png",
+                mimeType: "image/png",
+                sizeBytes: 1234,
+                createdAt: NOW,
+            },
+            { actorId: ownerId, action: "kycdocument.upload", resource: "kycdocument" },
+        );
         expect(created.r2Key).toBe("kyc/documents/holder.png");
 
         const listed = await listKycDocumentsByKyc(db, kycId);

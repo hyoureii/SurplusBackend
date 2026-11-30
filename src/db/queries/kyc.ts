@@ -1,5 +1,8 @@
 import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { listKycDocumentsByKyc } from "@/db/queries/kycdocument";
 import type { Paged } from "./pagination";
 import { pageParams, paginate } from "./pagination";
@@ -13,19 +16,24 @@ export type KycStatus = z.infer<typeof kycStatus>;
 export async function createKycApplication(
     db: Database,
     input: { userId: string; requestedRole: KycRequestedRole; now: Date },
+    audit: AuditEntry,
 ): Promise<Kyc> {
-    const [row] = await db
-        .insert(kyc)
-        .values({
-            id: crypto.randomUUID(),
-            userId: input.userId,
-            requestedRole: input.requestedRole,
-            status: "pending",
-            createdAt: input.now,
-            updatedAt: input.now,
-        })
-        .returning();
-    return row as Kyc;
+    const id = crypto.randomUUID();
+    const results = await runBatch(db, [
+        db
+            .insert(kyc)
+            .values({
+                id,
+                userId: input.userId,
+                requestedRole: input.requestedRole,
+                status: "pending",
+                createdAt: input.now,
+                updatedAt: input.now,
+            })
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, input.now),
+    ]);
+    return (results[0] as Kyc[])[0] as Kyc;
 }
 
 export async function readPendingKycByUser(db: Database, userId: string): Promise<Kyc | null> {
@@ -89,13 +97,17 @@ export async function approveKycApplication(
     id: string,
     reviewerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Kyc | null> {
-    const [row] = await db
-        .update(kyc)
-        .set({ status: "approved", reviewedBy: reviewerId, reviewedAt: now, updatedAt: now })
-        .where(and(eq(kyc.id, id), eq(kyc.status, "pending"), isNull(kyc.deletedAt)))
-        .returning();
-    return (row as Kyc | undefined) ?? null;
+    const results = await runBatch(db, [
+        db
+            .update(kyc)
+            .set({ status: "approved", reviewedBy: reviewerId, reviewedAt: now, updatedAt: now })
+            .where(and(eq(kyc.id, id), eq(kyc.status, "pending"), isNull(kyc.deletedAt)))
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Kyc[])[0] ?? null;
 }
 
 export async function rejectKycApplication(
@@ -104,19 +116,23 @@ export async function rejectKycApplication(
     reason: string,
     reviewerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Kyc | null> {
-    const [row] = await db
-        .update(kyc)
-        .set({
-            status: "rejected",
-            rejectionReason: reason,
-            reviewedBy: reviewerId,
-            reviewedAt: now,
-            updatedAt: now,
-        })
-        .where(and(eq(kyc.id, id), eq(kyc.status, "pending"), isNull(kyc.deletedAt)))
-        .returning();
-    return (row as Kyc | undefined) ?? null;
+    const results = await runBatch(db, [
+        db
+            .update(kyc)
+            .set({
+                status: "rejected",
+                rejectionReason: reason,
+                reviewedBy: reviewerId,
+                reviewedAt: now,
+                updatedAt: now,
+            })
+            .where(and(eq(kyc.id, id), eq(kyc.status, "pending"), isNull(kyc.deletedAt)))
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Kyc[])[0] ?? null;
 }
 
 export async function hasCompleteKycDocuments(db: Database, kycId: string): Promise<boolean> {

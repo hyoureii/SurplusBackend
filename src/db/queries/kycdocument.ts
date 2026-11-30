@@ -1,5 +1,8 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { kycdocument, kycDocumentType, kycdocumentInsertSchema } from "@/db/schemas/kycdocument";
 import type { z } from "zod";
 
@@ -10,9 +13,13 @@ export type KycDocumentInsertValues = z.infer<typeof kycdocumentInsertSchema>;
 export async function createKycDocument(
     db: Database,
     values: KycDocumentInsertValues,
+    audit: AuditEntry,
 ): Promise<KycDocument> {
-    const [row] = await db.insert(kycdocument).values(values).returning();
-    return row as KycDocument;
+    const results = await runBatch(db, [
+        db.insert(kycdocument).values(values).returning(),
+        auditStatement(db, { ...audit, resourceId: values.id }, values.createdAt),
+    ]);
+    return (results[0] as KycDocument[])[0] as KycDocument;
 }
 
 export async function listKycDocumentsByKyc(db: Database, kycId: string): Promise<KycDocument[]> {
