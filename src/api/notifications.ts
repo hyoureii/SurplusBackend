@@ -1,6 +1,8 @@
 import { Hono } from "hono";
+import { describeRoute, validator } from "hono-openapi";
 import { z } from "zod";
-import { invalidBody, readJsonBody, serializeRow } from "@/api/shared";
+import { errorResponses, jsonResponse } from "@/api/openapi";
+import { serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import type { AuditEntry } from "@/db/queries/auditlog";
 import {
@@ -14,7 +16,10 @@ import {
     upsertMyNotificationPreference,
 } from "@/db/queries/notificationpreference";
 import { updateLastKnownLocation } from "@/db/queries/user";
-import { notificationDevicePlatform } from "@/db/schemas/notificationdevice";
+import {
+    notificationDevicePlatform,
+    notificationdeviceInsertSchema,
+} from "@/db/schemas/notificationdevice";
 import { requirePermission } from "@/middleware/permission";
 import { requireSession, type AuthEnv } from "@/middleware/session";
 
@@ -32,12 +37,38 @@ const lastKnownLocationSchema = z.strictObject({
     lng: z.number().min(-180).max(180),
 });
 
+const notificationDeviceSchema = notificationdeviceInsertSchema
+    .extend({ createdAt: z.iso.datetime(), deletedAt: z.iso.datetime().nullable() })
+    .meta({ ref: "NotificationDevice" });
+
+const notificationDeviceListSchema = z.object({ items: z.array(notificationDeviceSchema) });
+
+const notificationPreferenceSchema = z
+    .object({ enabled: z.boolean() })
+    .meta({ ref: "NotificationPreference" });
+
+const lastKnownLocationResponseSchema = z.object({
+    lastKnownLat: z.number().nullable(),
+    lastKnownLng: z.number().nullable(),
+    lastKnownAt: z.iso.datetime().nullable(),
+});
+
 function deviceAudit(actorId: string, action: string) {
     return { actorId, action, resource: "notificationdevice" } satisfies AuditEntry;
 }
 
 notificationRoutes.get(
     "/me/notification-devices",
+    describeRoute({
+        tags: ["notifications"],
+        summary: "List the caller's notification devices",
+        description:
+            "Needs `notification:read:me`. Lists only the caller's live devices, oldest first, unpaginated.",
+        responses: {
+            200: jsonResponse("The caller's live devices", notificationDeviceListSchema),
+            ...errorResponses(401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ notification: ["read:me"] }),
     async (c) => {
@@ -48,16 +79,23 @@ notificationRoutes.get(
 
 notificationRoutes.post(
     "/me/notification-devices",
+    describeRoute({
+        tags: ["notifications"],
+        summary: "Register a push notification device",
+        description:
+            "Needs `notification:register`. Upserts on the caller's `(userId, token)` pair. A re-register keeps the row id and clears `deletedAt`, and both cases return `200`.",
+        responses: {
+            200: jsonResponse("The registered device", notificationDeviceSchema),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ notification: ["register"] }),
+    validator("json", registerDeviceSchema, validationHook),
     async (c) => {
-        const parsed = registerDeviceSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
         const row = await registerNotificationDevice(
             createDb(c.env.DB),
-            { ...parsed.data, userId: c.var.user.id, now: new Date() },
+            { ...c.req.valid("json"), userId: c.var.user.id, now: new Date() },
             deviceAudit(c.var.user.id, "notification.register"),
         );
         return c.json(serializeRow(row));
@@ -66,6 +104,16 @@ notificationRoutes.post(
 
 notificationRoutes.delete(
     "/me/notification-devices/:id",
+    describeRoute({
+        tags: ["notifications"],
+        summary: "Unregister a notification device",
+        description:
+            "Needs `notification:unregister`. The device must belong to the caller. `404` on a missing or already removed device, then `403` when it belongs to another user.",
+        responses: {
+            200: jsonResponse("The soft-deleted device", notificationDeviceSchema),
+            ...errorResponses(401, 403, 404),
+        },
+    }),
     requireSession,
     requirePermission({ notification: ["unregister"] }),
     async (c) => {
@@ -94,6 +142,16 @@ notificationRoutes.delete(
 
 notificationRoutes.get(
     "/me/notification-preference",
+    describeRoute({
+        tags: ["notifications"],
+        summary: "Read the caller's notification preference",
+        description:
+            "Needs `notification:read:me`. Returns `enabled: true` when the caller has no preference yet.",
+        responses: {
+            200: jsonResponse("The caller's preference", notificationPreferenceSchema),
+            ...errorResponses(401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ notification: ["read:me"] }),
     async (c) => {
@@ -104,16 +162,22 @@ notificationRoutes.get(
 
 notificationRoutes.put(
     "/me/notification-preference",
+    describeRoute({
+        tags: ["notifications"],
+        summary: "Set the caller's notification preference",
+        description: "Needs `notification:update:me`. Upserts the caller's one preference row.",
+        responses: {
+            200: jsonResponse("The updated preference", notificationPreferenceSchema),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ notification: ["update:me"] }),
+    validator("json", preferenceSchema, validationHook),
     async (c) => {
-        const parsed = preferenceSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
         const row = await upsertMyNotificationPreference(
             createDb(c.env.DB),
-            { userId: c.var.user.id, enabled: parsed.data.enabled, now: new Date() },
+            { userId: c.var.user.id, enabled: c.req.valid("json").enabled, now: new Date() },
             {
                 actorId: c.var.user.id,
                 action: "notification.preference.update",
@@ -126,17 +190,24 @@ notificationRoutes.put(
 
 notificationRoutes.put(
     "/me/last-known-location",
+    describeRoute({
+        tags: ["notifications"],
+        summary: "Update the caller's last known location",
+        description:
+            "Needs `notification:update:loc`, which every authenticated role holds. Writes the caller's own last known location.",
+        responses: {
+            200: jsonResponse("The stored last known location", lastKnownLocationResponseSchema),
+            ...errorResponses(400, 401, 403, 404),
+        },
+    }),
     requireSession,
     requirePermission({ notification: ["update:loc"] }),
+    validator("json", lastKnownLocationSchema, validationHook),
     async (c) => {
-        const parsed = lastKnownLocationSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
         const row = await updateLastKnownLocation(
             createDb(c.env.DB),
             c.var.user.id,
-            { ...parsed.data, now: new Date() },
+            { ...c.req.valid("json"), now: new Date() },
             { actorId: c.var.user.id, action: "notification.location.update", resource: "user" },
         );
         if (!row) {
