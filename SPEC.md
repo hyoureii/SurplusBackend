@@ -41,7 +41,7 @@ root/
         - auth.ts: where the **Better Auth** instance gonna live
         - env.ts: where environment variable validation using **Zod** will be done
 - scripts/: contains all scripts used in this app including test scripts
-- wrangler.jsonc: cloudflare worker configuration via wrangler, with the D1 database bound as `DB` and an R2 bucket bound as `STORAGE` holding listing images and KYC documents
+- wrangler.jsonc: cloudflare worker configuration via wrangler, with the D1 database bound as `DB`, a public R2 bucket bound as `STORAGE` holding listing images, and a private R2 bucket bound as `KYC_STORAGE` holding KYC documents
 - drizzle.config.ts: drizzle configuration
 - vitest.config.ts: vitest configuration
 - worker-configuration.d.ts: generated types, run `bun run cf-typegen` after changing wrangler.jsonc
@@ -66,7 +66,7 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - Locally the values live in `.env`, which wrangler loads as worker bindings
 - In production, secrets are set with `wrangler secret put`
 - `parseEnv` in `src/lib/env.ts` validates the bindings with Zod at the boundary. Config code receives the parsed values and nothing reads `process.env`
-- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` mint presigned PUT URLs for uploads through the R2 S3-compatible API. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes object keys into public URLs for responses
+- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` sign presigned URLs through the R2 S3-compatible API, PUT URLs for uploads into both buckets and GET URLs for reads from `KYC_STORAGE`. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes `STORAGE` object keys into public URLs for responses. `KYC_STORAGE` has no public base URL
 - `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is optional and builds the HTTPS success and cancel return URLs the webview deep-links back to
 
 ### 0.3 Code Smells
@@ -381,7 +381,7 @@ A donation delivery opened by a partner and grabbed by a volunteer. It is an ent
 - `id` text pk
 - `kycId` text notNull, references `kyc.id`
 - `docType` text notNull, enum `holderId` | `businessLegality`. `holderId` is a government ID of the responsibility holder, who is not necessarily the account owner. `businessLegality` is the business legality document (surat keterangan legalitas). A `donorPartner` application requires both, other roles require `holderId` only
-- `r2Key` text notNull, object key under `STORAGE`
+- `r2Key` text notNull, object key under `KYC_STORAGE`
 - `mimeType` text notNull
 - `sizeBytes` integer notNull
 - `createdAt`, `deletedAt`
@@ -464,7 +464,8 @@ Append only, immutable, never soft deleted.
 - Stock decrements at creation for reservations on both channels and for distributions, and restores on cancel or expiry, always through the conditional updates above so two flows cannot oversell one listing
 - Pagination is limit/offset, default 20, max 50, with a paired count query in the same batch returning `total`
 - Reads spanning multiple tables for one endpoint run as one `db.batch` of selects, stitched in JS, never as N+1 loops
-- R2 keys resolve to URLs by prefixing the bucket's public base at response time, no DB read for the bucket
+- `STORAGE` keys resolve to URLs by prefixing the bucket's public base at response time, no DB read for the bucket
+- `KYC_STORAGE` keys resolve to presigned GET URLs at response time, valid for `KYC_DOCUMENT_URL_TTL_SECONDS = 900` exported from the kycdocument schema file. The bucket has no public access, so a URL without a valid signature is denied by R2 itself
 
 ### 2.4 Endpoints
 
@@ -475,7 +476,7 @@ General rules:
 - Every route requires a valid Bearer session unless noted, gated per 1.2.2 through the 1.3 middlewares
 - List responses are `{ items, total, page, limit }`, `page` is 1-based and `limit` defaults to 20, capped at 50
 - Timestamps are ISO-8601 UTC per 0.3.1
-- R2 object keys in responses resolve to full URLs through `STORAGE_PUBLIC_BASE_URL`
+- R2 object keys in responses resolve to full URLs per 2.3, public URLs for `STORAGE` and presigned GET URLs for `KYC_STORAGE`
 - Successful creates return `201`
 - Lazy expiry per 2.3 runs inside every endpoint that touches an expired row before it responds
 
@@ -582,9 +583,11 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - requires complete documents, `donorPartner` needs both `holderId` and `businessLegality`, others need `holderId`
     - `409` when documents are incomplete
 - `POST /kyc/:id/reject`: admin, body `{ "reason" }`
-- `POST /kyc/documents/presign`: any authenticated role, body `{ "mimeType" }`, returns `{ "key", "uploadUrl" }`
+- `POST /kyc/documents/presign`: any authenticated role, body `{ "mimeType" }`, returns `{ "key", "uploadUrl" }`, a presigned PUT into `KYC_STORAGE`. The server picks the key as `kyc/<userId>/<uuid>`, with `userId` the caller's
 - `POST /kyc/:id/documents`: register an uploaded document, body `{ "docType", "r2Key", "mimeType", "sizeBytes" }`, only while the application is `pending`
-- `GET /kyc/:id/documents`: the owner or admin, documents carry resolved URLs
+    - `403` when `r2Key` does not start with `kyc/<userId>/` of the caller, so nobody registers a key minted for another user
+    - `409` when `KYC_STORAGE.head(r2Key)` finds no object, so no row points at an upload that never happened
+- `GET /kyc/:id/documents`: the owner or admin, each document carries `url`, a presigned GET URL into `KYC_STORAGE` per 2.3. The URL expires after `KYC_DOCUMENT_URL_TTL_SECONDS`, and the client calls this endpoint again for a fresh one
 
 #### 2.4.8 donation quota
 
@@ -620,8 +623,8 @@ The backend ships as one Cloudflare Worker per environment. There are two enviro
 ### 3.1 Environments
 
 - wrangler.jsonc defines `env.staging` and `env.production`. The top-level config stays the local dev base and is never deployed, `wrangler deploy` without `--env` is not used in this project
-- Worker names are `surplus-api-staging` and `surplus-api-production`. Binding names stay `DB` and `STORAGE` per 0.2
-- Each environment owns one D1 database and one R2 bucket, named `surplus-db-staging`, `surplus-db-production`, `surplus-storage-staging` and `surplus-storage-production`. Secrets are per environment and set with `wrangler secret put --env <env>` per 0.2.3
+- Worker names are `surplus-api-staging` and `surplus-api-production`. Binding names stay `DB`, `STORAGE` and `KYC_STORAGE` per 0.2
+- Each environment owns one D1 database and two R2 buckets. The D1 databases are `surplus-db-staging` and `surplus-db-production`. The public listing image buckets are `surplus-storage-staging` and `surplus-storage-production`. The private KYC buckets are `surplus-kyc-staging` and `surplus-kyc-production`. Secrets are per environment and set with `wrangler secret put --env <env>` per 0.2.3
 - Pushing to `main` deploys staging. Pushing a `v*` tag deploys production, and the production deploy job targets the GitHub environment `production` which requires a manual approval before it runs. Pull requests run the checks of 3.3 and deploy nothing
 
 ### 3.2 Cloudflare resources
@@ -630,8 +633,9 @@ One-time setup per environment:
 
 - One D1 database with location hint `apac` so reads and writes stay close to Indonesia. The real `database_id` replaces the `local` placeholder in that env block
 - The hyourei.com zone lives on Cloudflare, worker custom domains and R2 custom domains both require it. The production worker answers on `surplus-api.hyourei.com` and staging on `staging-surplus-api.hyourei.com`
-- One R2 bucket served through an R2 custom domain, `surplus-storage.hyourei.com` for production and `staging-surplus-storage.hyourei.com` for staging, each the value of that env's `STORAGE_PUBLIC_BASE_URL` var. The `r2.dev` public URL is rate limited and is not used
-- One R2 S3 API token scoped to that env's bucket only. Its credentials become the values of `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, used by the presign endpoints per 2.4.1 and 2.4.7
+- One public R2 bucket for `STORAGE`, served through an R2 custom domain, `surplus-storage.hyourei.com` for production and `staging-surplus-storage.hyourei.com` for staging, each the value of that env's `STORAGE_PUBLIC_BASE_URL` var. The `r2.dev` public URL is rate limited and is not used
+- One private R2 bucket for `KYC_STORAGE`, with no custom domain and the `r2.dev` URL left disabled. Nothing reads it except through presigned GET URLs per 2.3
+- One R2 S3 API token with Object Read and Write on both buckets of that env and no other bucket. Its credentials become the values of `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, used by the presign endpoints per 2.4.1 and 2.4.7 and by the document URLs per 2.3
 - One Cloudflare API token for CI with Workers Scripts edit and D1 edit permissions. Its value and the account id live as the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
 
 ### 3.3 Deploy pipeline
@@ -669,8 +673,8 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 
 Run once per environment, in order:
 
-1. Create the D1 database and the R2 bucket per 3.2, record the `database_id` in wrangler.jsonc
-2. Attach the worker custom domain and the R2 custom domain per 3.2
+1. Create the D1 database and both R2 buckets per 3.2, record the `database_id` in wrangler.jsonc
+2. Attach the worker custom domain and the `STORAGE` bucket's R2 custom domain per 3.2. The `KYC_STORAGE` bucket gets no domain
 3. Set every secret of 3.4 with `wrangler secret put`
 4. Register the Xendit development mode callback URL to staging per 3.5, production's registration happens at launch
 5. Push to `main` or tag `v*`, the 3.3 pipeline applies migrations and deploys
