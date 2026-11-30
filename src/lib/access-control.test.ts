@@ -74,9 +74,11 @@ describe("verifiedRecipient role", () => {
 });
 
 describe("volunteer role", () => {
-    it("can accept and deliver distributions", () => {
+    it("can list, accept and deliver distributions", () => {
         expect(
-            roles.volunteer.authorize({ distribution: ["accept", "pickup", "deliver"] }).success,
+            roles.volunteer.authorize({
+                distribution: ["list:me", "accept", "pickup", "deliver"],
+            }).success,
         ).toBe(true);
     });
 

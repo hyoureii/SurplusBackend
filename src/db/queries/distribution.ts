@@ -4,6 +4,8 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { isConstraintError, runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { holdListingStockStrict, restoreListingStockStatement } from "@/db/queries/listing";
 import type { Paged, PageParams } from "./pagination";
 import { pageParams, paginate } from "./pagination";
@@ -24,6 +26,7 @@ export type CreateDistributionInput = {
 export async function createDistribution(
     db: Database,
     input: CreateDistributionInput,
+    audit: AuditEntry,
 ): Promise<Distribution | null> {
     const [target] = await db
         .select({ id: listing.id, ownerId: listing.partnerId })
@@ -70,6 +73,7 @@ export async function createDistribution(
                     createdAt: input.now,
                 })
                 .returning(),
+            auditStatement(db, { ...audit, resourceId: distributionId }, input.now),
         ]);
         return (results[1] as Distribution[])[0] ?? null;
     } catch (error) {
@@ -148,24 +152,40 @@ export async function listOwnDistributions(
     );
 }
 
+async function transitionDistribution(
+    db: Database,
+    id: string,
+    values: Partial<Distribution>,
+    where: SQL,
+    now: Date,
+    audit: AuditEntry,
+): Promise<Distribution | null> {
+    const results = await runBatch(db, [
+        db
+            .update(distribution)
+            .set(values)
+            .where(and(eq(distribution.id, id), isNull(distribution.deletedAt), where))
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Distribution[])[0] ?? null;
+}
+
 export async function acceptDistribution(
     db: Database,
     id: string,
     volunteerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Distribution | null> {
-    const [row] = await db
-        .update(distribution)
-        .set({ status: "accepted", volunteerId, acceptedAt: now })
-        .where(
-            and(
-                eq(distribution.id, id),
-                eq(distribution.status, "open"),
-                isNull(distribution.deletedAt),
-            ),
-        )
-        .returning();
-    return (row as Distribution | undefined) ?? null;
+    return transitionDistribution(
+        db,
+        id,
+        { status: "accepted", volunteerId, acceptedAt: now },
+        eq(distribution.status, "open"),
+        now,
+        audit,
+    );
 }
 
 export async function pickupDistribution(
@@ -173,20 +193,16 @@ export async function pickupDistribution(
     id: string,
     volunteerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Distribution | null> {
-    const [row] = await db
-        .update(distribution)
-        .set({ status: "pickedup", pickedUpAt: now })
-        .where(
-            and(
-                eq(distribution.id, id),
-                eq(distribution.volunteerId, volunteerId),
-                eq(distribution.status, "accepted"),
-                isNull(distribution.deletedAt),
-            ),
-        )
-        .returning();
-    return (row as Distribution | undefined) ?? null;
+    return transitionDistribution(
+        db,
+        id,
+        { status: "pickedup", pickedUpAt: now },
+        and(eq(distribution.volunteerId, volunteerId), eq(distribution.status, "accepted"))!,
+        now,
+        audit,
+    );
 }
 
 export async function deliverDistribution(
@@ -194,20 +210,16 @@ export async function deliverDistribution(
     id: string,
     volunteerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Distribution | null> {
-    const [row] = await db
-        .update(distribution)
-        .set({ status: "delivered", deliveredAt: now })
-        .where(
-            and(
-                eq(distribution.id, id),
-                eq(distribution.volunteerId, volunteerId),
-                eq(distribution.status, "pickedup"),
-                isNull(distribution.deletedAt),
-            ),
-        )
-        .returning();
-    return (row as Distribution | undefined) ?? null;
+    return transitionDistribution(
+        db,
+        id,
+        { status: "delivered", deliveredAt: now },
+        and(eq(distribution.volunteerId, volunteerId), eq(distribution.status, "pickedup"))!,
+        now,
+        audit,
+    );
 }
 
 export async function cancelDistribution(
@@ -215,36 +227,31 @@ export async function cancelDistribution(
     id: string,
     partnerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Distribution | null> {
     const target = await readDistributionById(db, id);
     if (!target || target.partnerId !== partnerId) {
         return null;
     }
+    const cancellableWhere = and(
+        eq(distribution.id, id),
+        eq(distribution.partnerId, partnerId),
+        inArray(distribution.status, ["open", "accepted"]),
+    );
     const cancellableGuard: SQL = exists(
         db
             .select({ one: sql`1` })
             .from(distribution)
-            .where(
-                and(
-                    eq(distribution.id, id),
-                    eq(distribution.partnerId, partnerId),
-                    inArray(distribution.status, ["open", "accepted"]),
-                ),
-            ),
+            .where(cancellableWhere),
     );
     const statements: BatchItem<"sqlite">[] = [
         restoreListingStockStatement(db, target.listingId, target.qty, now, cancellableGuard),
         db
             .update(distribution)
             .set({ status: "cancelled" })
-            .where(
-                and(
-                    eq(distribution.id, id),
-                    eq(distribution.partnerId, partnerId),
-                    inArray(distribution.status, ["open", "accepted"]),
-                ),
-            )
+            .where(cancellableWhere)
             .returning({ id: distribution.id }),
+        auditStatement(db, { ...audit, resourceId: id }, now),
     ];
     const results = await runBatch(db, statements);
     const flipped = (results[1] as { id: string }[])[0];

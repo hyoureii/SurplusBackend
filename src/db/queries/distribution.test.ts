@@ -14,6 +14,7 @@ import {
     listOwnDistributions,
     pickupDistribution,
 } from "./distribution";
+import { auditlog } from "@/db/schemas/auditlog";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { user } from "@/db/schemas/user";
 
@@ -23,6 +24,10 @@ beforeAll(async () => {
 });
 
 const NOW = new Date("2026-06-01T10:00:00Z");
+
+function audit(actorId: string, action: string) {
+    return { actorId, action, resource: "distribution" };
+}
 
 async function seedActors(db: Database) {
     const partnerId = crypto.randomUUID();
@@ -85,44 +90,60 @@ describe("distributions", () => {
         const { partnerId, recipientId, outsiderId } = await seedActors(db);
         const listingId = await seedDonationListing(db, partnerId);
 
-        const created = await createDistribution(db, {
-            listingId,
-            partnerId,
-            recipientId,
-            qty: 2,
-            now: NOW,
-        });
-        expect(created?.status).toBe("open");
-        expect(created?.qty).toBe(2);
-        expect(await listingQty(db, listingId)).toBe(1);
-        expect(
-            await createDistribution(db, {
+        const created = await createDistribution(
+            db,
+            {
                 listingId,
                 partnerId,
                 recipientId,
                 qty: 2,
                 now: NOW,
-            }),
+            },
+            audit(partnerId, "distribution.create"),
+        );
+        expect(created?.status).toBe("open");
+        expect(created?.qty).toBe(2);
+        expect(await listingQty(db, listingId)).toBe(1);
+        expect(
+            await createDistribution(
+                db,
+                {
+                    listingId,
+                    partnerId,
+                    recipientId,
+                    qty: 2,
+                    now: NOW,
+                },
+                audit(partnerId, "distribution.create"),
+            ),
         ).toBeNull();
         expect(await listingQty(db, listingId)).toBe(1);
 
         expect(
-            await createDistribution(db, {
-                listingId,
-                partnerId,
-                recipientId: outsiderId,
-                qty: 1,
-                now: NOW,
-            }),
+            await createDistribution(
+                db,
+                {
+                    listingId,
+                    partnerId,
+                    recipientId: outsiderId,
+                    qty: 1,
+                    now: NOW,
+                },
+                audit(partnerId, "distribution.create"),
+            ),
         ).toBeNull();
         expect(
-            await createDistribution(db, {
-                listingId: "missing",
-                partnerId,
-                recipientId,
-                qty: 1,
-                now: NOW,
-            }),
+            await createDistribution(
+                db,
+                {
+                    listingId: "missing",
+                    partnerId,
+                    recipientId,
+                    qty: 1,
+                    now: NOW,
+                },
+                audit(partnerId, "distribution.create"),
+            ),
         ).toBeNull();
     });
 
@@ -130,72 +151,195 @@ describe("distributions", () => {
         const db = createDb(env.DB);
         const { partnerId, recipientId, volunteerId, outsiderId } = await seedActors(db);
         const listingId = await seedDonationListing(db, partnerId);
-        const created = await createDistribution(db, {
-            listingId,
-            partnerId,
-            recipientId,
-            qty: 1,
-            now: NOW,
-        });
+        const created = await createDistribution(
+            db,
+            {
+                listingId,
+                partnerId,
+                recipientId,
+                qty: 1,
+                now: NOW,
+            },
+            audit(partnerId, "distribution.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
         const id = created.id;
 
-        expect(await pickupDistribution(db, id, volunteerId, NOW)).toBeNull();
-        expect(await deliverDistribution(db, id, volunteerId, NOW)).toBeNull();
+        expect(
+            await pickupDistribution(
+                db,
+                id,
+                volunteerId,
+                NOW,
+                audit(volunteerId, "distribution.pickup"),
+            ),
+        ).toBeNull();
+        expect(
+            await deliverDistribution(
+                db,
+                id,
+                volunteerId,
+                NOW,
+                audit(volunteerId, "distribution.deliver"),
+            ),
+        ).toBeNull();
 
-        const accepted = await acceptDistribution(db, id, volunteerId, NOW);
+        const accepted = await acceptDistribution(
+            db,
+            id,
+            volunteerId,
+            NOW,
+            audit(volunteerId, "distribution.accept"),
+        );
         expect(accepted?.status).toBe("accepted");
         expect(accepted?.volunteerId).toBe(volunteerId);
-        expect(await acceptDistribution(db, id, outsiderId, NOW)).toBeNull();
-        expect(await pickupDistribution(db, id, outsiderId, NOW)).toBeNull();
+        expect(
+            await acceptDistribution(
+                db,
+                id,
+                outsiderId,
+                NOW,
+                audit(outsiderId, "distribution.accept"),
+            ),
+        ).toBeNull();
+        expect(
+            await pickupDistribution(
+                db,
+                id,
+                outsiderId,
+                NOW,
+                audit(outsiderId, "distribution.pickup"),
+            ),
+        ).toBeNull();
 
-        const pickedUp = await pickupDistribution(db, id, volunteerId, NOW);
+        const pickedUp = await pickupDistribution(
+            db,
+            id,
+            volunteerId,
+            NOW,
+            audit(volunteerId, "distribution.pickup"),
+        );
         expect(pickedUp?.status).toBe("pickedup");
-        expect(await pickupDistribution(db, id, volunteerId, NOW)).toBeNull();
+        expect(
+            await pickupDistribution(
+                db,
+                id,
+                volunteerId,
+                NOW,
+                audit(volunteerId, "distribution.pickup"),
+            ),
+        ).toBeNull();
 
-        const delivered = await deliverDistribution(db, id, volunteerId, NOW);
+        const delivered = await deliverDistribution(
+            db,
+            id,
+            volunteerId,
+            NOW,
+            audit(volunteerId, "distribution.deliver"),
+        );
         expect(delivered?.status).toBe("delivered");
-        expect(await deliverDistribution(db, id, volunteerId, NOW)).toBeNull();
+        const trail = await db.select().from(auditlog).where(eq(auditlog.resourceId, id));
+        expect(trail.map((row) => row.action)).toEqual([
+            "distribution.create",
+            "distribution.accept",
+            "distribution.pickup",
+            "distribution.deliver",
+        ]);
+        expect(
+            await deliverDistribution(
+                db,
+                id,
+                volunteerId,
+                NOW,
+                audit(volunteerId, "distribution.deliver"),
+            ),
+        ).toBeNull();
     });
 
     it("cancels from open or accepted, restoring stock exactly once", async () => {
         const db = createDb(env.DB);
         const { partnerId, recipientId, volunteerId, outsiderId } = await seedActors(db);
         const listingId = await seedDonationListing(db, partnerId);
-        const open = await createDistribution(db, {
-            listingId,
-            partnerId,
-            recipientId,
-            qty: 2,
-            now: NOW,
-        });
+        const open = await createDistribution(
+            db,
+            {
+                listingId,
+                partnerId,
+                recipientId,
+                qty: 2,
+                now: NOW,
+            },
+            audit(partnerId, "distribution.create"),
+        );
         if (!open) {
             throw new Error("seed failed");
         }
-        expect(await cancelDistribution(db, open.id, outsiderId, NOW)).toBeNull();
-        const cancelled = await cancelDistribution(db, open.id, partnerId, NOW);
+        expect(
+            await cancelDistribution(
+                db,
+                open.id,
+                outsiderId,
+                NOW,
+                audit(outsiderId, "distribution.cancel"),
+            ),
+        ).toBeNull();
+        const cancelled = await cancelDistribution(
+            db,
+            open.id,
+            partnerId,
+            NOW,
+            audit(partnerId, "distribution.cancel"),
+        );
         expect(cancelled?.status).toBe("cancelled");
         expect(await listingQty(db, listingId)).toBe(3);
-        expect(await cancelDistribution(db, open.id, partnerId, NOW)).toBeNull();
+        expect(
+            await cancelDistribution(
+                db,
+                open.id,
+                partnerId,
+                NOW,
+                audit(partnerId, "distribution.cancel"),
+            ),
+        ).toBeNull();
 
-        const accepted = await createDistribution(db, {
-            listingId,
-            partnerId,
-            recipientId,
-            qty: 1,
-            now: NOW,
-        });
+        const accepted = await createDistribution(
+            db,
+            {
+                listingId,
+                partnerId,
+                recipientId,
+                qty: 1,
+                now: NOW,
+            },
+            audit(partnerId, "distribution.create"),
+        );
         if (!accepted) {
             throw new Error("seed failed");
         }
-        expect((await acceptDistribution(db, accepted.id, volunteerId, NOW))?.status).toBe(
-            "accepted",
-        );
-        expect((await cancelDistribution(db, accepted.id, partnerId, NOW))?.status).toBe(
-            "cancelled",
-        );
+        expect(
+            (
+                await acceptDistribution(
+                    db,
+                    accepted.id,
+                    volunteerId,
+                    NOW,
+                    audit(volunteerId, "distribution.accept"),
+                )
+            )?.status,
+        ).toBe("accepted");
+        expect(
+            (
+                await cancelDistribution(
+                    db,
+                    accepted.id,
+                    partnerId,
+                    NOW,
+                    audit(partnerId, "distribution.cancel"),
+                )
+            )?.status,
+        ).toBe("cancelled");
         expect(await listingQty(db, listingId)).toBe(3);
     });
 
@@ -203,17 +347,27 @@ describe("distributions", () => {
         const db = createDb(env.DB);
         const { partnerId, recipientId, volunteerId } = await seedActors(db);
         const listingId = await seedDonationListing(db, partnerId);
-        const created = await createDistribution(db, {
-            listingId,
-            partnerId,
-            recipientId,
-            qty: 1,
-            now: NOW,
-        });
+        const created = await createDistribution(
+            db,
+            {
+                listingId,
+                partnerId,
+                recipientId,
+                qty: 1,
+                now: NOW,
+            },
+            audit(partnerId, "distribution.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
-        await acceptDistribution(db, created.id, volunteerId, NOW);
+        await acceptDistribution(
+            db,
+            created.id,
+            volunteerId,
+            NOW,
+            audit(volunteerId, "distribution.accept"),
+        );
 
         expect((await listMyDistributions(db, volunteerId)).total).toBe(1);
         expect((await listIncomingDistributions(db, recipientId)).total).toBe(1);

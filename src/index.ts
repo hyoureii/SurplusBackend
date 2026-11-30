@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { authRoutes } from "@/api/auth";
+import { distributionRoutes } from "@/api/distributions";
 import { listingRoutes } from "@/api/listings";
 import { locationRoutes } from "@/api/locations";
 import { paymentRoutes } from "@/api/payments";
@@ -18,5 +19,6 @@ app.route("/api/v1", reservationRoutes);
 app.route("/api/v1", paymentRoutes);
 app.route("/api/v1", receiptRoutes);
 app.route("/api/v1", locationRoutes);
+app.route("/api/v1", distributionRoutes);
 
 export default app;

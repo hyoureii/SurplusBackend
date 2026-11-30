@@ -637,6 +637,13 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 - `POST /distributions/:id/deliver`: the assigned volunteer, from `pickedup`, sets `deliveredAt`
 - `POST /distributions/:id/cancel`: the owning partner, from `open` or `accepted`, restores stock
 - every transition returns `409` when the current status does not allow it, `403` when the caller is not the assigned volunteer or the owner
+- Implementation decisions:
+    - Routes live in `src/api/distributions.ts`. Distribution bodies are the row with ISO timestamps. The three list routes are paginated per 2.4 and ordered by `createdAt`, newest first
+    - Create body: `qty >= 1` and defaults to 1, unknown fields rejected with `400`. Create returns `404` on a missing listing, then `403` when the caller does not own it, then `409` when it is not a donation listing, `409` when `recipientId` is not a live verifiedRecipient, and `409` on stock out or a listing that is not `active`
+    - Every transition returns `404` on a missing distribution before the `403` check. `accept` has no ownership check, any volunteer may grab an `open` distribution. `pickup` and `deliver` return `403` unless the caller is the assigned volunteer, so they return `403` on an `open` distribution that has no volunteer yet
+    - Audit actions are `distribution.create`, `distribution.accept`, `distribution.pickup`, `distribution.deliver` and `distribution.cancel`, all with `resource: "distribution"`. A transition that matches nothing writes no audit row
+    - Lazy expiry runs on the listing in `POST /distributions` and `cancel`. A distribution itself never expires
+    - The `volunteer` role carries `distribution:list:me` per 1.2.2
 
 #### 2.4.7 kyc
 

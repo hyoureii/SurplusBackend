@@ -90,7 +90,7 @@ export const roles = {
         reservation: ["read:me", "create:discount", "cancel"],
         receipt: ["read:me"],
         location: ["list:partner", "list:recipient"],
-        distribution: ["accept", "pickup", "deliver"],
+        distribution: ["list:me", "accept", "pickup", "deliver"],
         kyc: ["submit", "read:me"],
         kycdocument: ["upload", "read:me"],
         favorite: ["list:me", "create", "delete:me"],
