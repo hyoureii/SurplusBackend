@@ -1,12 +1,8 @@
 import { Hono } from "hono";
+import { describeRoute, validator } from "hono-openapi";
 import { z } from "zod";
-import {
-    invalidBody,
-    invalidQuery,
-    pageQuerySchema,
-    readJsonBody,
-    serializeRow,
-} from "@/api/shared";
+import { errorResponses, jsonResponse, paginated } from "@/api/openapi";
+import { pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import { createAuditLogEntry } from "@/db/queries/auditlog";
 import {
@@ -29,6 +25,7 @@ import {
     listingHalal,
     listingInsertSchema,
     listingPromoFormat,
+    listingStatus,
 } from "@/db/schemas/listing";
 import { parseEnv, type Env } from "@/lib/env";
 import { presignPut, publicUrl } from "@/lib/storage";
@@ -132,6 +129,33 @@ const updateListingSchema = z
 
 const presignSchema = z.strictObject({ mimeType: z.string().min(1) });
 
+const listingSchema = listingInsertSchema
+    .extend({
+        promoFormat: listingPromoFormat.nullable(),
+        originalPrice: z.number().int().nullable(),
+        discountedPrice: z.number().int().nullable(),
+        status: listingStatus,
+        allergens: z.array(listingAllergen),
+        note: z.string().nullable(),
+        imageUrl: z.string().nullable(),
+        safeUntil: z.iso.datetime(),
+        convertedAt: z.iso.datetime().nullable(),
+        createdAt: z.iso.datetime(),
+        updatedAt: z.iso.datetime(),
+        deletedAt: z.iso.datetime().nullable(),
+    })
+    .meta({ ref: "Listing" });
+
+const browseListingSchema = listingSchema
+    .omit({ updatedAt: true, deletedAt: true })
+    .extend({
+        partner: z.object({ id: z.string(), name: z.string(), image: z.string().nullable() }),
+        location: z.object({ lat: z.number(), lng: z.number(), address: z.string() }),
+    })
+    .meta({ ref: "BrowseListing" });
+
+const presignResponseSchema = z.object({ key: z.string(), uploadUrl: z.string() });
+
 function listingBody(env: Env, row: Listing) {
     return {
         ...serializeRow(row),
@@ -159,196 +183,306 @@ function listingAudit(channel: string, action: string, actorId: string) {
     };
 }
 
-listingRoutes.get("/listings", requireSession, browsePermission, async (c) => {
-    const parsed = browseQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-        return c.json(invalidQuery(parsed.error), 400);
-    }
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    const now = new Date();
-    const page = await browseListings(
-        db,
-        {
-            channel: parsed.data.channel,
-            category: parsed.data.category,
-            halal: parsed.data.halal,
-            allergens: parsed.data.allergens,
-            hygienist: parsed.data.hygienist ? parsed.data.hygienist === "true" : undefined,
-            q: parsed.data.q,
-            sort: parsed.data.sort,
+listingRoutes.get(
+    "/listings",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Browse active listings",
+        description:
+            "Needs `discountlisting:browse` and `donationlisting:browse`. Returns only active listings that are still safe to eat, each with its partner and location.",
+        responses: {
+            200: jsonResponse("Active listings", paginated(browseListingSchema)),
+            ...errorResponses(400, 401, 403),
         },
-        parsed.data.page,
-        parsed.data.limit,
-        now,
-    );
-    return c.json({ ...page, items: page.items.map((item) => browseListingBody(env, item)) });
-});
+    }),
+    requireSession,
+    browsePermission,
+    validator("query", browseQuerySchema, validationHook),
+    async (c) => {
+        const query = c.req.valid("query");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        const now = new Date();
+        const page = await browseListings(
+            db,
+            {
+                channel: query.channel,
+                category: query.category,
+                halal: query.halal,
+                allergens: query.allergens,
+                hygienist: query.hygienist ? query.hygienist === "true" : undefined,
+                q: query.q,
+                sort: query.sort,
+            },
+            query.page,
+            query.limit,
+            now,
+        );
+        return c.json({ ...page, items: page.items.map((item) => browseListingBody(env, item)) });
+    },
+);
 
-listingRoutes.get("/listings/mine", requireSession, partnerPermission, async (c) => {
-    const parsed = pageQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-        return c.json(invalidQuery(parsed.error), 400);
-    }
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    await expireStaleListings(db, new Date(), { partnerId: c.var.user.id });
-    const page = await listMyListings(db, c.var.user.id, parsed.data.page, parsed.data.limit);
-    return c.json({ ...page, items: page.items.map((item) => listingBody(env, item)) });
-});
-
-listingRoutes.get("/listings/:id", requireSession, browsePermission, async (c) => {
-    const id = c.req.param("id");
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    await expireStaleListings(db, new Date(), { id });
-    const row = await readListingDetailById(db, id);
-    if (!row || (row.status !== "active" && row.partnerId !== c.var.user.id)) {
-        return c.json({ error: "Not found" }, 404);
-    }
-    return c.json(browseListingBody(env, row));
-});
-
-listingRoutes.post("/listings/images/presign", requireSession, partnerPermission, async (c) => {
-    const parsed = presignSchema.safeParse(await readJsonBody(c));
-    if (!parsed.success) {
-        return c.json(invalidBody(parsed.error), 400);
-    }
-    const extension = LISTING_IMAGE_MIME_TYPES[parsed.data.mimeType];
-    if (!extension) {
-        return c.json({ error: "Unsupported image type" }, 400);
-    }
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    const key = `listings/${c.var.user.id}/${crypto.randomUUID()}.${extension}`;
-    const uploadUrl = await presignPut(env, "storage", key);
-    await createAuditLogEntry(db, {
-        id: crypto.randomUUID(),
-        actorId: c.var.user.id,
-        action: "listing.image.presign",
-        resource: "discountlisting",
-        resourceId: null,
-        metadata: JSON.stringify({ key, mimeType: parsed.data.mimeType }),
-        createdAt: new Date(),
-    });
-    return c.json({ key, uploadUrl });
-});
-
-listingRoutes.post("/listings", requireSession, partnerPermission, async (c) => {
-    const parsed = createListingSchema.safeParse(await readJsonBody(c));
-    if (!parsed.success) {
-        return c.json(invalidBody(parsed.error), 400);
-    }
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    if (!(await readMyLocation(db, c.var.user.id))) {
-        return c.json({ error: "No location registered" }, 409);
-    }
-    const now = new Date();
-    const values = listingInsertSchema.parse({
-        ...parsed.data,
-        id: crypto.randomUUID(),
-        partnerId: c.var.user.id,
-        safeUntil: new Date(parsed.data.safeUntil),
-        createdAt: now,
-        updatedAt: now,
-    });
-    const created = await createListing(
-        db,
-        values,
-        listingAudit(parsed.data.channel, "listing.create", c.var.user.id),
-    );
-    return c.json(listingBody(env, created), 201);
-});
-
-listingRoutes.patch("/listings/:id", requireSession, partnerPermission, async (c) => {
-    const parsed = updateListingSchema.safeParse(await readJsonBody(c));
-    if (!parsed.success) {
-        return c.json(invalidBody(parsed.error), 400);
-    }
-    const id = c.req.param("id");
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    const now = new Date();
-    await expireStaleListings(db, now, { id });
-    const existing = await readListingById(db, id);
-    if (!existing) {
-        return c.json({ error: "Not found" }, 404);
-    }
-    if (existing.partnerId !== c.var.user.id) {
-        return c.json({ error: "Forbidden" }, 403);
-    }
-    if (
-        existing.channel === "donation" &&
-        (parsed.data.promoFormat ||
-            (parsed.data.discountedPrice !== undefined && parsed.data.discountedPrice !== null))
-    ) {
-        return c.json({ error: "Discount fields are not allowed on a donation listing" }, 400);
-    }
-    const { safeUntil, allergens, ...rest } = parsed.data;
-    const updated = await updateListing(
-        db,
-        id,
-        {
-            ...rest,
-            ...(safeUntil ? { safeUntil: new Date(safeUntil) } : {}),
-            ...(allergens ? { allergens: JSON.stringify(allergens) } : {}),
+listingRoutes.get(
+    "/listings/mine",
+    describeRoute({
+        tags: ["listings"],
+        summary: "List the partner's own listings in any status",
+        description:
+            "Needs the partner listing actions `create`, `update`, `close` and `convert`. Returns only listings the caller owns.",
+        responses: {
+            200: jsonResponse("The caller's listings, newest first", paginated(listingSchema)),
+            ...errorResponses(400, 401, 403),
         },
-        now,
-        listingAudit(existing.channel, "listing.update", c.var.user.id),
-    );
-    if (!updated) {
-        return c.json({ error: "Not found" }, 404);
-    }
-    return c.json(listingBody(env, updated));
-});
+    }),
+    requireSession,
+    partnerPermission,
+    validator("query", pageQuerySchema, validationHook),
+    async (c) => {
+        const query = c.req.valid("query");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        await expireStaleListings(db, new Date(), { partnerId: c.var.user.id });
+        const page = await listMyListings(db, c.var.user.id, query.page, query.limit);
+        return c.json({ ...page, items: page.items.map((item) => listingBody(env, item)) });
+    },
+);
 
-listingRoutes.post("/listings/:id/convert", requireSession, partnerPermission, async (c) => {
-    const id = c.req.param("id");
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    const now = new Date();
-    await expireStaleListings(db, now, { id });
-    const existing = await readListingById(db, id);
-    if (!existing) {
-        return c.json({ error: "Not found" }, 404);
-    }
-    if (existing.partnerId !== c.var.user.id) {
-        return c.json({ error: "Forbidden" }, 403);
-    }
-    const converted = await convertListingToDonation(
-        db,
-        id,
-        now,
-        listingAudit("discount", "listing.convert", c.var.user.id),
-    );
-    if (!converted) {
-        return c.json({ error: "Listing is not an active discount listing" }, 409);
-    }
-    return c.json(listingBody(env, converted));
-});
+listingRoutes.get(
+    "/listings/:id",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Read one listing",
+        description:
+            "Needs `discountlisting:browse` and `donationlisting:browse`. Active listings are visible to everyone; only the owner sees a non-active one, anyone else gets `404`.",
+        responses: {
+            200: jsonResponse("The listing", browseListingSchema),
+            ...errorResponses(401, 403, 404),
+        },
+    }),
+    requireSession,
+    browsePermission,
+    async (c) => {
+        const id = c.req.param("id");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        await expireStaleListings(db, new Date(), { id });
+        const row = await readListingDetailById(db, id);
+        if (!row || (row.status !== "active" && row.partnerId !== c.var.user.id)) {
+            return c.json({ error: "Not found" }, 404);
+        }
+        return c.json(browseListingBody(env, row));
+    },
+);
 
-listingRoutes.post("/listings/:id/close", requireSession, partnerPermission, async (c) => {
-    const id = c.req.param("id");
-    const env = parseEnv(c.env);
-    const db = createDb(c.env.DB);
-    const now = new Date();
-    await expireStaleListings(db, now, { id });
-    const existing = await readListingById(db, id);
-    if (!existing) {
-        return c.json({ error: "Not found" }, 404);
-    }
-    if (existing.partnerId !== c.var.user.id) {
-        return c.json({ error: "Forbidden" }, 403);
-    }
-    const closed = await closeListing(
-        db,
-        id,
-        now,
-        listingAudit(existing.channel, "listing.close", c.var.user.id),
-    );
-    if (!closed) {
-        return c.json({ error: "Listing is not active or soldout" }, 409);
-    }
-    return c.json(listingBody(env, closed));
-});
+listingRoutes.post(
+    "/listings/images/presign",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Presign a listing image upload",
+        description:
+            "Needs the partner listing actions `create`, `update`, `close` and `convert`. Uploading is two steps: this route returns `key` and `uploadUrl`, then the client sends a `PUT` with the image straight to R2 at `uploadUrl`. Pass `key` as `imageKey` when creating or updating a listing. Supported types are `image/jpeg`, `image/png` and `image/webp`.",
+        responses: {
+            200: jsonResponse("The object key and presigned PUT URL", presignResponseSchema),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
+    requireSession,
+    partnerPermission,
+    validator("json", presignSchema, validationHook),
+    async (c) => {
+        const { mimeType } = c.req.valid("json");
+        const extension = LISTING_IMAGE_MIME_TYPES[mimeType];
+        if (!extension) {
+            return c.json({ error: "Unsupported image type" }, 400);
+        }
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        const key = `listings/${c.var.user.id}/${crypto.randomUUID()}.${extension}`;
+        const uploadUrl = await presignPut(env, "storage", key);
+        await createAuditLogEntry(db, {
+            id: crypto.randomUUID(),
+            actorId: c.var.user.id,
+            action: "listing.image.presign",
+            resource: "discountlisting",
+            resourceId: null,
+            metadata: JSON.stringify({ key, mimeType }),
+            createdAt: new Date(),
+        });
+        return c.json({ key, uploadUrl });
+    },
+);
+
+listingRoutes.post(
+    "/listings",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Create a listing",
+        description:
+            "Needs the partner listing actions `create`, `update`, `close` and `convert`. The partner must already have a location registered.",
+        responses: {
+            201: jsonResponse("The created listing", listingSchema),
+            ...errorResponses(400, 401, 403, 409),
+        },
+    }),
+    requireSession,
+    partnerPermission,
+    validator("json", createListingSchema, validationHook),
+    async (c) => {
+        const body = c.req.valid("json");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        if (!(await readMyLocation(db, c.var.user.id))) {
+            return c.json({ error: "No location registered" }, 409);
+        }
+        const now = new Date();
+        const values = listingInsertSchema.parse({
+            ...body,
+            id: crypto.randomUUID(),
+            partnerId: c.var.user.id,
+            safeUntil: new Date(body.safeUntil),
+            createdAt: now,
+            updatedAt: now,
+        });
+        const created = await createListing(
+            db,
+            values,
+            listingAudit(body.channel, "listing.create", c.var.user.id),
+        );
+        return c.json(listingBody(env, created), 201);
+    },
+);
+
+listingRoutes.patch(
+    "/listings/:id",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Update a listing",
+        description:
+            "Needs the partner listing actions `create`, `update`, `close` and `convert`. Only the owning partner can update; a missing listing is `404` before the ownership check.",
+        responses: {
+            200: jsonResponse("The updated listing", listingSchema),
+            ...errorResponses(400, 401, 403, 404),
+        },
+    }),
+    requireSession,
+    partnerPermission,
+    validator("json", updateListingSchema, (result, c) => validationHook(result, c)),
+    async (c) => {
+        const body = c.req.valid("json");
+        const id = c.req.param("id");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        const now = new Date();
+        await expireStaleListings(db, now, { id });
+        const existing = await readListingById(db, id);
+        if (!existing) {
+            return c.json({ error: "Not found" }, 404);
+        }
+        if (existing.partnerId !== c.var.user.id) {
+            return c.json({ error: "Forbidden" }, 403);
+        }
+        if (
+            existing.channel === "donation" &&
+            (body.promoFormat ||
+                (body.discountedPrice !== undefined && body.discountedPrice !== null))
+        ) {
+            return c.json({ error: "Discount fields are not allowed on a donation listing" }, 400);
+        }
+        const { safeUntil, allergens, ...rest } = body;
+        const updated = await updateListing(
+            db,
+            id,
+            {
+                ...rest,
+                ...(safeUntil ? { safeUntil: new Date(safeUntil) } : {}),
+                ...(allergens ? { allergens: JSON.stringify(allergens) } : {}),
+            },
+            now,
+            listingAudit(existing.channel, "listing.update", c.var.user.id),
+        );
+        if (!updated) {
+            return c.json({ error: "Not found" }, 404);
+        }
+        return c.json(listingBody(env, updated));
+    },
+);
+
+listingRoutes.post(
+    "/listings/:id/convert",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Convert a discount listing to a donation",
+        description:
+            "Needs the partner listing actions `create`, `update`, `close` and `convert`. Only the owning partner can convert; a missing listing is `404` before the ownership check. Sets `channel` to `donation`, nulls `promoFormat` and `discountedPrice` and stamps `convertedAt`. `409` unless the listing is an active discount listing.",
+        responses: {
+            200: jsonResponse("The converted listing", listingSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
+    requireSession,
+    partnerPermission,
+    async (c) => {
+        const id = c.req.param("id");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        const now = new Date();
+        await expireStaleListings(db, now, { id });
+        const existing = await readListingById(db, id);
+        if (!existing) {
+            return c.json({ error: "Not found" }, 404);
+        }
+        if (existing.partnerId !== c.var.user.id) {
+            return c.json({ error: "Forbidden" }, 403);
+        }
+        const converted = await convertListingToDonation(
+            db,
+            id,
+            now,
+            listingAudit("discount", "listing.convert", c.var.user.id),
+        );
+        if (!converted) {
+            return c.json({ error: "Listing is not an active discount listing" }, 409);
+        }
+        return c.json(listingBody(env, converted));
+    },
+);
+
+listingRoutes.post(
+    "/listings/:id/close",
+    describeRoute({
+        tags: ["listings"],
+        summary: "Close a listing",
+        description:
+            "Needs the partner listing actions `create`, `update`, `close` and `convert`. Only the owning partner can close; a missing listing is `404` before the ownership check. `409` unless the listing is `active` or `soldout`.",
+        responses: {
+            200: jsonResponse("The closed listing", listingSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
+    requireSession,
+    partnerPermission,
+    async (c) => {
+        const id = c.req.param("id");
+        const env = parseEnv(c.env);
+        const db = createDb(c.env.DB);
+        const now = new Date();
+        await expireStaleListings(db, now, { id });
+        const existing = await readListingById(db, id);
+        if (!existing) {
+            return c.json({ error: "Not found" }, 404);
+        }
+        if (existing.partnerId !== c.var.user.id) {
+            return c.json({ error: "Forbidden" }, 403);
+        }
+        const closed = await closeListing(
+            db,
+            id,
+            now,
+            listingAudit(existing.channel, "listing.close", c.var.user.id),
+        );
+        if (!closed) {
+            return c.json({ error: "Listing is not active or soldout" }, 409);
+        }
+        return c.json(listingBody(env, closed));
+    },
+);
