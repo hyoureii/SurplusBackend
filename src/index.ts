@@ -1,4 +1,8 @@
+import { Scalar } from "@scalar/hono-api-reference";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
+import { openAPIRouteHandler } from "hono-openapi";
 import { auditRoutes } from "@/api/audit";
 import { authRoutes } from "@/api/auth";
 import { csrRoutes } from "@/api/csr";
@@ -9,9 +13,11 @@ import { kycRoutes } from "@/api/kyc";
 import { listingRoutes } from "@/api/listings";
 import { locationRoutes } from "@/api/locations";
 import { notificationRoutes } from "@/api/notifications";
+import { defaultValidationErrorResponse, documentation } from "@/api/openapi";
 import { paymentRoutes } from "@/api/payments";
 import { receiptRoutes } from "@/api/receipts";
 import { reservationRoutes } from "@/api/reservations";
+import { parseEnv } from "@/lib/env";
 
 const app = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -32,5 +38,30 @@ app.route("/api/v1", favoriteRoutes);
 app.route("/api/v1", notificationRoutes);
 app.route("/api/v1", csrRoutes);
 app.route("/api/v1", auditRoutes);
+
+const docsEnabled = createMiddleware<{ Bindings: CloudflareBindings }>(async (c, next) => {
+    if (parseEnv(c.env).ENVIRONMENT === "production") {
+        return c.json({ error: "Not found" }, 404);
+    }
+    await next();
+});
+
+app.get(
+    "/openapi.json",
+    docsEnabled,
+    openAPIRouteHandler(app, { documentation, defaultValidationErrorResponse }),
+);
+app.get("/docs", docsEnabled, Scalar({ url: "/openapi.json" }));
+
+app.onError((error, c) => {
+    if (error instanceof HTTPException && error.status === 400) {
+        return c.json({ error: "Invalid request body" }, 400);
+    }
+    if (error instanceof HTTPException) {
+        return error.getResponse();
+    }
+    console.error(error);
+    return c.text("Internal Server Error", 500);
+});
 
 export default app;
