@@ -251,7 +251,6 @@ One row per offer, covering both channels. `channel` discriminates discount from
 
 - `id` text pk
 - `partnerId` text notNull, references `user.id`
-- `locationId` text notNull, references `location.id`, the partner location where orders for this listing are picked up
 - `name` text notNull, the product name
 - `title` text notNull, the listing headline
 - `description` text notNull
@@ -274,6 +273,8 @@ One row per offer, covering both channels. `channel` discriminates discount from
 
 #### 2.2.2 reservation
 
+A reservation is self-service. The claimer, a consumer or a verifiedRecipient, picks the order up by themselves at the listing's location and no volunteer is ever involved. Volunteer delivery for donations runs through distributions in 2.2.8 instead.
+
 - `id` text pk
 - `orderCode` text notNull unique, formatted per 2.2.6
 - `listingId` text notNull, references `listing.id`
@@ -282,7 +283,7 @@ One row per offer, covering both channels. `channel` discriminates discount from
 - `qty` integer notNull
 - `totalPrice` integer notNull, IDR, 0 for donation claims
 - `pickupBy` integer timestamp notNull, the deadline to pick up
-- `locationId` text notNull, references `location.id`, copied from the listing at creation so order history survives the listing closing or a location being edited
+- `locationId` text notNull, references `location.id`, copied from the partner's location at creation so order history survives the partner moving or the location row changing later
 - `status` text notNull, enum `pending` | `confirmed` | `completed` | `cancelled` | `expired`, default `pending`. `pending` awaits payment or partner confirmation, `confirmed` awaits pickup
 - `paymentId` text, references `payment.id`, null for donation claims
 - `pinId` text, references `pin.id`, set when the reservation is confirmed
@@ -334,7 +335,7 @@ Backs the human readable order code. Codes are `DS-` for discount channel and `D
 
 #### 2.2.7 location
 
-Partner storefronts and recipient addresses. Near-me ranking is a 2.0 feature, list endpoints return all rows and the client filters.
+Partner storefronts and recipient facilities. Strictly one-to-one, every `donorPartner` and `verifiedRecipient` has exactly one location row, created after their role is granted. Near-me ranking is a 2.0 feature, list endpoints return all rows and the client filters.
 
 - `id` text pk
 - `userId` text notNull, references `user.id`
@@ -342,22 +343,22 @@ Partner storefronts and recipient addresses. Near-me ranking is a 2.0 feature, l
 - `address` text notNull
 - `lat` real notNull, `lng` real notNull
 - `createdAt`, `deletedAt`
-- Index on `userId`
+- Partial unique index on `userId` where `deletedAt IS NULL`, keeping the one-row-per-user rule across delete and re-register cycles, Drizzle's `uniqueIndex(...).where()` supports this
+- Creating a listing requires the partner to already have a location, the reservation snapshot then reads from it
 
 #### 2.2.8 distribution
 
-A donation handoff opened by a partner and grabbed by a volunteer.
+A donation delivery opened by a partner and grabbed by a volunteer. It is an entirely separate flow from reservations. A reservation is self-service, the claimer picks the food up by themselves at the listing's location and no volunteer is involved. A distribution is the delivery leg, where a partner sends donations out and a volunteer carries them to a recipient.
 
 - `id` text pk
 - `listingId` text notNull, references `listing.id`, always a donation channel listing
 - `partnerId` text notNull, references `user.id`
-- `reservationId` text, references `reservation.id`, the donation claim being distributed
-- `recipientId` text, references `user.id`, set from the reservation's consumer
+- `recipientId` text notNull, references `user.id`, the verifiedRecipient receiving the delivery
 - `volunteerId` text, references `user.id`, null until a volunteer accepts
 - `status` text notNull, enum `open` | `accepted` | `pickedup` | `delivered` | `cancelled`, default `open`
 - `acceptedAt`, `pickedUpAt`, `deliveredAt` integer timestamps, null until the matching transition
 - `createdAt`, `deletedAt`
-- Indexes on `status`, `volunteerId` and `partnerId`
+- Indexes on `status`, `volunteerId`, `partnerId` and `recipientId`
 
 #### 2.2.9 kyc
 
@@ -452,9 +453,5 @@ Append only, immutable, never soft deleted.
 - Pagination is limit/offset, default 20, max 50, with a paired count query in the same batch returning `total`
 - Reads spanning multiple tables for one endpoint run as one `db.batch` of selects, stitched in JS, never as N+1 loops
 - R2 keys resolve to URLs by prefixing the bucket's public base at response time, no DB read for the bucket
-
-### 2.4 Open Questions
-
-- Can a distribution exist without a reservation, or is `reservationId` mandatory for donation handoffs?
 
 ## 3. Deployment
