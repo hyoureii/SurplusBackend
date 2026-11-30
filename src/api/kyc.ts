@@ -1,12 +1,8 @@
 import { Hono } from "hono";
+import { describeRoute, validator } from "hono-openapi";
 import { z } from "zod";
-import {
-    invalidBody,
-    invalidQuery,
-    pageQuerySchema,
-    readJsonBody,
-    serializeRow,
-} from "@/api/shared";
+import { errorResponses, jsonResponse, paginated } from "@/api/openapi";
+import { pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import { createAuditLogEntry } from "@/db/queries/auditlog";
 import type { AuditEntry } from "@/db/queries/auditlog";
@@ -22,8 +18,12 @@ import {
 } from "@/db/queries/kyc";
 import { createKycDocument, listKycDocumentsByKyc } from "@/db/queries/kycdocument";
 import type { KycDocument } from "@/db/queries/kycdocument";
-import { kycRequestedRole, kycStatus } from "@/db/schemas/kyc";
-import { KYC_DOCUMENT_URL_TTL_SECONDS, kycDocumentType } from "@/db/schemas/kycdocument";
+import { kycInsertSchema, kycRequestedRole, kycStatus } from "@/db/schemas/kyc";
+import {
+    KYC_DOCUMENT_URL_TTL_SECONDS,
+    kycDocumentType,
+    kycdocumentInsertSchema,
+} from "@/db/schemas/kycdocument";
 import { parseRole } from "@/lib/access-control";
 import { parseEnv, type Env } from "@/lib/env";
 import { presignGet, presignPut } from "@/lib/storage";
@@ -51,6 +51,26 @@ const registerDocumentSchema = z.strictObject({
     sizeBytes: z.number().int().min(1),
 });
 
+const kycApplicationSchema = kycInsertSchema
+    .omit({ deletedAt: true })
+    .extend({
+        rejectionReason: z.string().nullable(),
+        reviewedAt: z.iso.datetime().nullable(),
+        reviewedBy: z.string().nullable(),
+        createdAt: z.iso.datetime(),
+        updatedAt: z.iso.datetime(),
+    })
+    .meta({ ref: "KycApplication" });
+
+const kycDocumentSchema = kycdocumentInsertSchema
+    .omit({ deletedAt: true })
+    .extend({ createdAt: z.iso.datetime(), url: z.string() })
+    .meta({ ref: "KycDocument" });
+
+const presignResponseSchema = z.object({ key: z.string(), uploadUrl: z.string() });
+
+const kycDocumentListSchema = z.object({ items: z.array(kycDocumentSchema) });
+
 function kycAudit(actorId: string, action: string) {
     return { actorId, action, resource: "kyc" } satisfies AuditEntry;
 }
@@ -62,64 +82,113 @@ async function documentBody(env: Env, row: KycDocument) {
     };
 }
 
-kycRoutes.post("/kyc", requireSession, requirePermission({ kyc: ["submit"] }), async (c) => {
-    const parsed = submitSchema.safeParse(await readJsonBody(c));
-    if (!parsed.success) {
-        return c.json(invalidBody(parsed.error), 400);
-    }
-    if (parseRole(c.var.user.role) !== "user") {
-        return c.json({ error: "Only a user may submit a KYC application" }, 409);
-    }
-    const db = createDb(c.env.DB);
-    if (await readPendingKycByUser(db, c.var.user.id)) {
-        return c.json({ error: "An application is already pending" }, 409);
-    }
-    const created = await createKycApplication(
-        db,
-        { userId: c.var.user.id, requestedRole: parsed.data.requestedRole, now: new Date() },
-        kycAudit(c.var.user.id, "kyc.submit"),
-    );
-    return c.json(serializeRow(created), 201);
-});
+kycRoutes.post(
+    "/kyc",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "Submit a KYC application",
+        description:
+            "Needs `kyc:submit`. Only a caller whose role is `user` may submit, and only one application may be pending.",
+        responses: {
+            201: jsonResponse("The created application", kycApplicationSchema),
+            ...errorResponses(400, 401, 403, 409),
+        },
+    }),
+    requireSession,
+    requirePermission({ kyc: ["submit"] }),
+    validator("json", submitSchema, validationHook),
+    async (c) => {
+        const body = c.req.valid("json");
+        if (parseRole(c.var.user.role) !== "user") {
+            return c.json({ error: "Only a user may submit a KYC application" }, 409);
+        }
+        const db = createDb(c.env.DB);
+        if (await readPendingKycByUser(db, c.var.user.id)) {
+            return c.json({ error: "An application is already pending" }, 409);
+        }
+        const created = await createKycApplication(
+            db,
+            { userId: c.var.user.id, requestedRole: body.requestedRole, now: new Date() },
+            kycAudit(c.var.user.id, "kyc.submit"),
+        );
+        return c.json(serializeRow(created), 201);
+    },
+);
 
-kycRoutes.get("/kyc/mine", requireSession, requirePermission({ kyc: ["read:me"] }), async (c) => {
-    const parsed = pageQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-        return c.json(invalidQuery(parsed.error), 400);
-    }
-    const page = await readMyKycApplications(
-        createDb(c.env.DB),
-        c.var.user.id,
-        parsed.data.page,
-        parsed.data.limit,
-    );
-    return c.json({ ...page, items: page.items.map(serializeRow) });
-});
+kycRoutes.get(
+    "/kyc/mine",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "List the caller's own KYC applications",
+        description: "Needs `kyc:read:me`. Returns only the caller's applications, newest first.",
+        responses: {
+            200: jsonResponse(
+                "A page of the caller's applications",
+                paginated(kycApplicationSchema),
+            ),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
+    requireSession,
+    requirePermission({ kyc: ["read:me"] }),
+    validator("query", pageQuerySchema, validationHook),
+    async (c) => {
+        const query = c.req.valid("query");
+        const page = await readMyKycApplications(
+            createDb(c.env.DB),
+            c.var.user.id,
+            query.page,
+            query.limit,
+        );
+        return c.json({ ...page, items: page.items.map(serializeRow) });
+    },
+);
 
-kycRoutes.get("/kyc", requireSession, requirePermission({ kyc: ["list"] }), async (c) => {
-    const parsed = listQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-        return c.json(invalidQuery(parsed.error), 400);
-    }
-    const page = await listKycApplicationsByStatus(
-        createDb(c.env.DB),
-        parsed.data.status,
-        parsed.data.page,
-        parsed.data.limit,
-    );
-    return c.json({ ...page, items: page.items.map(serializeRow) });
-});
+kycRoutes.get(
+    "/kyc",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "List KYC applications for review",
+        description:
+            "Needs `kyc:list`, which only admin holds. Filters by `status`, `pending` by default, newest first.",
+        responses: {
+            200: jsonResponse("A page of applications", paginated(kycApplicationSchema)),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
+    requireSession,
+    requirePermission({ kyc: ["list"] }),
+    validator("query", listQuerySchema, validationHook),
+    async (c) => {
+        const query = c.req.valid("query");
+        const page = await listKycApplicationsByStatus(
+            createDb(c.env.DB),
+            query.status,
+            query.page,
+            query.limit,
+        );
+        return c.json({ ...page, items: page.items.map(serializeRow) });
+    },
+);
 
 kycRoutes.post(
     "/kyc/documents/presign",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "Presign a KYC document upload",
+        description:
+            "Needs `kycdocument:upload`, which every authenticated role holds. First step of a two-step upload: the client sends the file with a `PUT` straight to R2 at the returned `uploadUrl`, then registers it through `POST /kyc/:id/documents`. The server picks the key as `kyc/<callerId>/<uuid>`. Supported types are `image/jpeg`, `image/png`, `image/webp` and `application/pdf`.",
+        responses: {
+            200: jsonResponse("The object key and the presigned PUT URL", presignResponseSchema),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ kycdocument: ["upload"] }),
+    validator("json", presignSchema, validationHook),
     async (c) => {
-        const parsed = presignSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
-        if (!KYC_DOCUMENT_MIME_TYPES.includes(parsed.data.mimeType)) {
+        const body = c.req.valid("json");
+        if (!KYC_DOCUMENT_MIME_TYPES.includes(body.mimeType)) {
             return c.json({ error: "Unsupported document type" }, 400);
         }
         const env = parseEnv(c.env);
@@ -131,7 +200,7 @@ kycRoutes.post(
             action: "kycdocument.presign",
             resource: "kycdocument",
             resourceId: null,
-            metadata: JSON.stringify({ key, mimeType: parsed.data.mimeType }),
+            metadata: JSON.stringify({ key, mimeType: body.mimeType }),
             createdAt: new Date(),
         });
         return c.json({ key, uploadUrl });
@@ -140,6 +209,16 @@ kycRoutes.post(
 
 kycRoutes.post(
     "/kyc/:id/approve",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "Approve a KYC application",
+        description:
+            "Needs `kyc:approve`, which only admin holds. Grants the requested role, then stamps `reviewedBy` and `reviewedAt`. The application must be `pending` and its documents complete: `donorPartner` needs both `holderId` and `businessLegality`, every other role needs `holderId`.",
+        responses: {
+            200: jsonResponse("The approved application", kycApplicationSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ kyc: ["approve"] }),
     async (c) => {
@@ -178,13 +257,21 @@ kycRoutes.post(
 
 kycRoutes.post(
     "/kyc/:id/reject",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "Reject a KYC application",
+        description:
+            "Needs `kyc:reject`, which only admin holds. The application must be `pending`, and the `reason` is stored as `rejectionReason`.",
+        responses: {
+            200: jsonResponse("The rejected application", kycApplicationSchema),
+            ...errorResponses(400, 401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ kyc: ["reject"] }),
+    validator("json", rejectSchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = rejectSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
+        const body = c.req.valid("json");
         const id = c.req.param("id");
         const db = createDb(c.env.DB);
         if (!(await readKycById(db, id))) {
@@ -193,7 +280,7 @@ kycRoutes.post(
         const rejected = await rejectKycApplication(
             db,
             id,
-            parsed.data.reason,
+            body.reason,
             c.var.user.id,
             new Date(),
             kycAudit(c.var.user.id, "kyc.reject"),
@@ -207,13 +294,24 @@ kycRoutes.post(
 
 kycRoutes.post(
     "/kyc/:id/documents",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "Register an uploaded KYC document",
+        description:
+            "Needs `kycdocument:upload`, which every authenticated role holds. Second step of the two-step upload of `POST /kyc/documents/presign`. Only the applicant may register, the `r2Key` must start with `kyc/<callerId>/`, the application must be `pending` and the object must already exist in R2.",
+        responses: {
+            201: jsonResponse(
+                "The registered document with a presigned GET URL",
+                kycDocumentSchema,
+            ),
+            ...errorResponses(400, 401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ kycdocument: ["upload"] }),
+    validator("json", registerDocumentSchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = registerDocumentSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
+        const body = c.req.valid("json");
         const id = c.req.param("id");
         const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
@@ -224,19 +322,19 @@ kycRoutes.post(
         if (application.userId !== c.var.user.id) {
             return c.json({ error: "Forbidden" }, 403);
         }
-        if (!parsed.data.r2Key.startsWith(`kyc/${c.var.user.id}/`)) {
+        if (!body.r2Key.startsWith(`kyc/${c.var.user.id}/`)) {
             return c.json({ error: "Forbidden" }, 403);
         }
         if (application.status !== "pending") {
             return c.json({ error: "Application is not pending" }, 409);
         }
-        if (!(await c.env.KYC_STORAGE.head(parsed.data.r2Key))) {
+        if (!(await c.env.KYC_STORAGE.head(body.r2Key))) {
             return c.json({ error: "Uploaded object not found" }, 409);
         }
         const now = new Date();
         const created = await createKycDocument(
             db,
-            { ...parsed.data, id: crypto.randomUUID(), kycId: id, createdAt: now },
+            { ...body, id: crypto.randomUUID(), kycId: id, createdAt: now },
             { actorId: c.var.user.id, action: "kycdocument.upload", resource: "kycdocument" },
         );
         return c.json(await documentBody(env, created), 201);
@@ -245,6 +343,16 @@ kycRoutes.post(
 
 kycRoutes.get(
     "/kyc/:id/documents",
+    describeRoute({
+        tags: ["kyc"],
+        summary: "List the documents of a KYC application",
+        description:
+            "Needs `kycdocument:read:me`. The caller must be the applicant, or hold `kycdocument:read`, which only admin does. Each `url` is a presigned GET URL that expires after 15 minutes, so the client calls this route again for a fresh one.",
+        responses: {
+            200: jsonResponse("Every document of the application", kycDocumentListSchema),
+            ...errorResponses(401, 403, 404),
+        },
+    }),
     requireSession,
     requirePermission({ kycdocument: ["read:me"] }),
     async (c) => {
