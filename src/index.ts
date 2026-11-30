@@ -6,6 +6,7 @@ import { favoriteRoutes } from "@/api/favorites";
 import { kycRoutes } from "@/api/kyc";
 import { listingRoutes } from "@/api/listings";
 import { locationRoutes } from "@/api/locations";
+import { notificationRoutes } from "@/api/notifications";
 import { paymentRoutes } from "@/api/payments";
 import { receiptRoutes } from "@/api/receipts";
 import { reservationRoutes } from "@/api/reservations";
@@ -26,5 +27,6 @@ app.route("/api/v1", distributionRoutes);
 app.route("/api/v1", kycRoutes);
 app.route("/api/v1", donationQuotaRoutes);
 app.route("/api/v1", favoriteRoutes);
+app.route("/api/v1", notificationRoutes);
 
 export default app;

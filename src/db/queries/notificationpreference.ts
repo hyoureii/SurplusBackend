@@ -1,5 +1,8 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { notificationpreference } from "@/db/schemas/notificationpreference";
 
 export type NotificationPreference = typeof notificationpreference.$inferSelect;
@@ -24,20 +27,29 @@ export async function readMyNotificationPreference(
 export async function upsertMyNotificationPreference(
     db: Database,
     input: { userId: string; enabled: boolean; now: Date },
+    audit: AuditEntry,
 ): Promise<NotificationPreference> {
-    const [row] = await db
-        .insert(notificationpreference)
-        .values({
-            id: crypto.randomUUID(),
-            userId: input.userId,
-            enabled: input.enabled,
-            createdAt: input.now,
-            updatedAt: input.now,
-        })
-        .onConflictDoUpdate({
-            target: notificationpreference.userId,
-            set: { enabled: input.enabled, updatedAt: input.now },
-        })
-        .returning();
-    return row as NotificationPreference;
+    const [existing] = await db
+        .select({ id: notificationpreference.id })
+        .from(notificationpreference)
+        .where(eq(notificationpreference.userId, input.userId));
+    const id = existing?.id ?? crypto.randomUUID();
+    const results = await runBatch(db, [
+        db
+            .insert(notificationpreference)
+            .values({
+                id,
+                userId: input.userId,
+                enabled: input.enabled,
+                createdAt: input.now,
+                updatedAt: input.now,
+            })
+            .onConflictDoUpdate({
+                target: notificationpreference.userId,
+                set: { enabled: input.enabled, updatedAt: input.now, deletedAt: null },
+            })
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, input.now),
+    ]);
+    return (results[0] as NotificationPreference[])[0] as NotificationPreference;
 }

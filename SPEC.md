@@ -693,6 +693,13 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 - `DELETE /me/notification-devices/:id`: unregisters the device
 - `GET /me/notification-preference` and `PUT /me/notification-preference`: body `{ "enabled" }`, upsert, one row per user
 - `PUT /me/last-known-location`: any authenticated role, body `{ "lat", "lng" }`, writes the 2.2.16 user extension columns
+- Implementation decisions:
+    - Routes live in `src/api/notifications.ts`. Every body is strict, unknown fields are rejected with `400`
+    - `GET /me/notification-devices` returns `{ items }` with every live device, oldest first, no pagination. `POST` returns `200` with the device row on both a new token and a re-register, which keeps the row id and clears `deletedAt`. `platform` is `android` or `ios`
+    - `DELETE /me/notification-devices/:id` returns `404` on a missing or already removed device, then `403` when it belongs to another user, else `200` with the soft-deleted row
+    - `GET /me/notification-preference` returns `{ "enabled" }`, `true` when the caller has no row yet, and creates nothing. `PUT` returns `{ "enabled" }` after the upsert
+    - `PUT /me/last-known-location` validates `lat` within `[-90, 90]` and `lng` within `[-180, 180]`, and returns `{ "lastKnownLat", "lastKnownLng", "lastKnownAt" }`
+    - Audit actions are `notification.register` and `notification.unregister` with `resource: "notificationdevice"` and the device id, `notification.preference.update` with `resource: "notificationpreference"` and the preference id, and `notification.location.update` with `resource: "user"` and the caller's id
 
 #### 2.4.11 csr report
 
