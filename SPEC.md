@@ -636,6 +636,7 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 #### 2.4.7 kyc
 
 - `POST /kyc`: submit, body `{ "requestedRole" }`, `409` when an application is already pending
+    - only callers whose role is `user` may submit, every other role gets `409`. A user holds exactly one role per 1.3, so moving between KYC roles goes through an admin and never through a second application
 - `GET /kyc/mine`: the caller's own applications (`read:me`)
 - `GET /kyc`: applications for review (admin), `?status` filter, `pending` default
 - `POST /kyc/:id/approve`: admin, grants the role through Better Auth's admin API and stamps `reviewedBy` and `reviewedAt`
@@ -668,8 +669,11 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 
 #### 2.4.11 csr report
 
-- `GET /csr/report`: donorPartner only, JSON aggregates over their receipts and distributions, donated items count, donated value, completed distributions
-- `GET /csr/report/export`: donorPartner only, streams the same aggregates as a PDF, `application/pdf`, rendered with `pdf-lib`
+- `GET /csr/report`: donorPartner only, JSON aggregates over the partner's donations, `{ "from", "to", "donatedItems", "completedDistributions" }`
+    - only donations count. `donatedItems` sums `qty` over receipts of completed donation channel reservations plus `qty` over `delivered` distributions. `completedDistributions` counts the `delivered` distributions. Discount sales are excluded
+    - there is no donated value figure, since donations carry no price
+    - query: optional `from` and `to`, UTC dates `YYYY-MM-DD`, both inclusive, matched against the receipt's `issuedAt` and the distribution's `deliveredAt`. Omitted bounds mean all time, `from` after `to` is `400`
+- `GET /csr/report/export`: donorPartner only, same query and aggregates as a PDF, `application/pdf`, rendered with `pdf-lib`
 
 #### 2.4.12 audit log
 
