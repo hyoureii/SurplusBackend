@@ -8,6 +8,7 @@ import {
     browseListings,
     closeListing,
     convertListingToDonation,
+    createListing,
     expireStaleListings,
     holdListingStock,
     holdListingStockStrict,
@@ -15,8 +16,10 @@ import {
     readListingById,
     readListingDetailById,
     restoreListingStock,
+    updateListing,
 } from "./listing";
 import { pageParams } from "./pagination";
+import { auditlog } from "@/db/schemas/auditlog";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { location } from "@/db/schemas/location";
 import { user } from "@/db/schemas/user";
@@ -54,6 +57,14 @@ async function seedPartner(db: Database, email: string) {
         createdAt: NOW,
     });
     return partnerId;
+}
+
+function audit(actorId: string, action: string) {
+    return { actorId, action, resource: "discountlisting" };
+}
+
+function auditRows(db: Database, actorId: string) {
+    return db.select().from(auditlog).where(eq(auditlog.actorId, actorId)).orderBy(auditlog.action);
 }
 
 async function seedListing(
@@ -230,29 +241,79 @@ describe("listing reads", () => {
 });
 
 describe("listing writes", () => {
-    it("creates and updates a listing", async () => {
-        // probe3
+    it("creates and updates a listing with one audit row each", async () => {
+        const db = createDb(env.DB);
+        const partnerId = await seedPartner(db, `${uniqueToken("write")}@example.com`);
+        const values = listingInsertSchema.parse({
+            id: crypto.randomUUID(),
+            partnerId,
+            name: "Roti",
+            title: "Roti sore",
+            description: "Roti",
+            channel: "discount",
+            promoFormat: "flashsale",
+            originalPrice: 10000,
+            discountedPrice: 5000,
+            remainingQty: 4,
+            safeUntil: LATER,
+            halal: "certified",
+            category: "bakery",
+            allergens: ["gluten"],
+            hygienist: false,
+            imageKey: "listings/roti.jpg",
+            createdAt: NOW,
+            updatedAt: NOW,
+        });
+        const created = await createListing(db, values, audit(partnerId, "listing.create"));
+        expect(created.allergens).toBe('["gluten"]');
+
+        const updated = await updateListing(
+            db,
+            values.id,
+            { remainingQty: 0 },
+            NOW,
+            audit(partnerId, "listing.update"),
+        );
+        expect(updated?.remainingQty).toBe(0);
+        expect(
+            await updateListing(db, "missing", { remainingQty: 1 }, NOW, audit(partnerId, "x")),
+        ).toBeNull();
+
+        const rows = await auditRows(db, partnerId);
+        expect(rows.map((row) => [row.action, row.resourceId])).toEqual([
+            ["listing.create", values.id],
+            ["listing.update", values.id],
+        ]);
     });
 
-    it("closes only active or soldout listings", async () => {
+    it("closes only active or soldout listings, auditing only the real close", async () => {
         const db = createDb(env.DB);
         const partnerId = await seedPartner(db, `${uniqueToken("close")}@example.com`);
         const id = await seedListing(db, partnerId);
-        const closed = await closeListing(db, id, NOW);
+        const closed = await closeListing(db, id, NOW, audit(partnerId, "listing.close"));
         expect(closed?.status).toBe("closed");
-        expect(await closeListing(db, id, NOW)).toBeNull();
+        expect(await closeListing(db, id, NOW, audit(partnerId, "listing.close"))).toBeNull();
+        expect(await auditRows(db, partnerId)).toHaveLength(1);
     });
 
     it("converts an active discount listing to donation", async () => {
         const db = createDb(env.DB);
         const partnerId = await seedPartner(db, `${uniqueToken("convert")}@example.com`);
         const id = await seedListing(db, partnerId);
-        const converted = await convertListingToDonation(db, id, NOW);
+        const converted = await convertListingToDonation(
+            db,
+            id,
+            NOW,
+            audit(partnerId, "listing.convert"),
+        );
         expect(converted?.channel).toBe("donation");
         expect(converted?.promoFormat).toBeNull();
         expect(converted?.discountedPrice).toBeNull();
         expect(converted?.convertedAt).toEqual(NOW);
-        expect(await convertListingToDonation(db, id, NOW)).toBeNull();
+        expect(
+            await convertListingToDonation(db, id, NOW, audit(partnerId, "listing.convert")),
+        ).toBeNull();
+        expect(await auditRows(db, partnerId)).toHaveLength(1);
     });
 
     it("holds stock conditionally and fails instead of overselling", async () => {

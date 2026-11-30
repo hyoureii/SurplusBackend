@@ -15,7 +15,10 @@ import {
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { z } from "zod";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import type { Paged, PageParams } from "./pagination";
 import { pageParams, paginate } from "./pagination";
 import {
@@ -226,9 +229,16 @@ export async function listMyListings(
     return paginate<Listing>(db, params, itemsQuery, countQuery);
 }
 
-export async function createListing(db: Database, values: ListingInsertValues): Promise<Listing> {
-    const [row] = await db.insert(listing).values(values).returning();
-    return row as Listing;
+export async function createListing(
+    db: Database,
+    values: ListingInsertValues,
+    audit: AuditEntry,
+): Promise<Listing> {
+    const results = await runBatch(db, [
+        db.insert(listing).values(values).returning(),
+        auditStatement(db, { ...audit, resourceId: values.id }, values.createdAt),
+    ]);
+    return (results[0] as Listing[])[0] as Listing;
 }
 
 export async function updateListing(
@@ -236,54 +246,70 @@ export async function updateListing(
     id: string,
     values: ListingUpdateValues,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Listing | null> {
-    const [row] = await db
-        .update(listing)
-        .set({ ...values, updatedAt: now })
-        .where(and(eq(listing.id, id), isNull(listing.deletedAt)))
-        .returning();
-    return (row as Listing | undefined) ?? null;
+    const results = await runBatch(db, [
+        db
+            .update(listing)
+            .set({ ...values, updatedAt: now })
+            .where(and(eq(listing.id, id), isNull(listing.deletedAt)))
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Listing[])[0] ?? null;
 }
 
-export async function closeListing(db: Database, id: string, now: Date): Promise<Listing | null> {
-    const [row] = await db
-        .update(listing)
-        .set({ status: "closed", updatedAt: now })
-        .where(
-            and(
-                eq(listing.id, id),
-                isNull(listing.deletedAt),
-                inArray(listing.status, ["active", "soldout"]),
-            ),
-        )
-        .returning();
-    return (row as Listing | undefined) ?? null;
+export async function closeListing(
+    db: Database,
+    id: string,
+    now: Date,
+    audit: AuditEntry,
+): Promise<Listing | null> {
+    const results = await runBatch(db, [
+        db
+            .update(listing)
+            .set({ status: "closed", updatedAt: now })
+            .where(
+                and(
+                    eq(listing.id, id),
+                    isNull(listing.deletedAt),
+                    inArray(listing.status, ["active", "soldout"]),
+                ),
+            )
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Listing[])[0] ?? null;
 }
 
 export async function convertListingToDonation(
     db: Database,
     id: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Listing | null> {
-    const [row] = await db
-        .update(listing)
-        .set({
-            channel: "donation",
-            promoFormat: null,
-            discountedPrice: null,
-            convertedAt: now,
-            updatedAt: now,
-        })
-        .where(
-            and(
-                eq(listing.id, id),
-                eq(listing.channel, "discount"),
-                eq(listing.status, "active"),
-                isNull(listing.deletedAt),
-            ),
-        )
-        .returning();
-    return (row as Listing | undefined) ?? null;
+    const results = await runBatch(db, [
+        db
+            .update(listing)
+            .set({
+                channel: "donation",
+                promoFormat: null,
+                discountedPrice: null,
+                convertedAt: now,
+                updatedAt: now,
+            })
+            .where(
+                and(
+                    eq(listing.id, id),
+                    eq(listing.channel, "discount"),
+                    eq(listing.status, "active"),
+                    isNull(listing.deletedAt),
+                ),
+            )
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Listing[])[0] ?? null;
 }
 
 export async function holdListingStock(
@@ -346,17 +372,31 @@ export async function restoreListingStock(
     return rows[0] ?? null;
 }
 
-export async function expireStaleListings(db: Database, now: Date): Promise<string[]> {
+export type ListingExpiryFilter = {
+    id?: string;
+    partnerId?: string;
+};
+
+export async function expireStaleListings(
+    db: Database,
+    now: Date,
+    filter: ListingExpiryFilter = {},
+): Promise<string[]> {
+    const conditions: SQL[] = [
+        eq(listing.status, "active"),
+        lt(listing.safeUntil, now),
+        isNull(listing.deletedAt),
+    ];
+    if (filter.id) {
+        conditions.push(eq(listing.id, filter.id));
+    }
+    if (filter.partnerId) {
+        conditions.push(eq(listing.partnerId, filter.partnerId));
+    }
     const rows = await db
         .update(listing)
         .set({ status: "expired", updatedAt: now })
-        .where(
-            and(
-                eq(listing.status, "active"),
-                lt(listing.safeUntil, now),
-                isNull(listing.deletedAt),
-            ),
-        )
+        .where(and(...conditions))
         .returning({ id: listing.id });
     return rows.map((row) => row.id);
 }

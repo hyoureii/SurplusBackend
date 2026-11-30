@@ -20,6 +20,7 @@ import {
     recordFailedPinAttempt,
     unlockReservationPin,
 } from "./reservation";
+import { auditlog } from "@/db/schemas/auditlog";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { location } from "@/db/schemas/location";
 import { reservation } from "@/db/schemas/reservation";
@@ -87,6 +88,18 @@ async function seedPartnerWithListing(db: Database, overrides: Record<string, un
     return { partnerId, listingId: values.id, locationId, title: values.title };
 }
 
+function audit(actorId: string, action: string) {
+    return { actorId, action, resource: "reservation" };
+}
+
+function auditActions(db: Database, resourceId: string) {
+    return db
+        .select({ action: auditlog.action })
+        .from(auditlog)
+        .where(eq(auditlog.resourceId, resourceId))
+        .then((rows) => rows.map((row) => row.action).sort());
+}
+
 async function readListingQty(db: Database, listingId: string) {
     const [row] = await db
         .select({ remainingQty: listing.remainingQty })
@@ -102,17 +115,22 @@ describe("createReservation", () => {
         const { listingId } = await seedPartnerWithListing(db);
         const before = await readListingQty(db, listingId);
 
-        const created = await createDiscountReservation(db, {
-            listingId,
-            consumerId,
-            qty: 2,
-            now: NOW,
-        });
+        const created = await createDiscountReservation(
+            db,
+            {
+                listingId,
+                consumerId,
+                qty: 2,
+                now: NOW,
+            },
+            audit(consumerId, "reservation.create"),
+        );
         expect(created?.status).toBe("pending");
         expect(created?.orderCode).toMatch(/^DS-\d{4}$/);
         expect(created?.totalPrice).toBe(40000);
         expect(created?.pickupBy).toEqual(LATER);
         expect(await readListingQty(db, listingId)).toBe((before ?? 0) - 2);
+        expect(await auditActions(db, created?.id ?? "")).toEqual(["reservation.create"]);
     });
 
     it("rejects a pickupBy later than safeUntil and creates on an unknown listing", async () => {
@@ -120,21 +138,29 @@ describe("createReservation", () => {
         const consumerId = await seedUser(db);
         const { listingId } = await seedPartnerWithListing(db);
 
-        const created = await createDiscountReservation(db, {
-            listingId,
-            consumerId,
-            qty: 1,
-            pickupBy: new Date("2026-06-09T10:00:00Z"),
-            now: NOW,
-        });
-        expect(created?.pickupBy).toEqual(LATER);
-        expect(
-            await createDiscountReservation(db, {
-                listingId: "missing",
+        const created = await createDiscountReservation(
+            db,
+            {
+                listingId,
                 consumerId,
                 qty: 1,
+                pickupBy: new Date("2026-06-09T10:00:00Z"),
                 now: NOW,
-            }),
+            },
+            audit(consumerId, "reservation.create"),
+        );
+        expect(created?.pickupBy).toEqual(LATER);
+        expect(
+            await createDiscountReservation(
+                db,
+                {
+                    listingId: "missing",
+                    consumerId,
+                    qty: 1,
+                    now: NOW,
+                },
+                audit(consumerId, "reservation.create"),
+            ),
         ).toBeNull();
     });
 
@@ -147,13 +173,17 @@ describe("createReservation", () => {
         });
         const before = await readListingQty(db, listingId);
 
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 1,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 1,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         expect(created?.status).toBe("confirmed");
         expect(created?.orderCode).toMatch(/^DN-\d{4}$/);
         expect(created?.totalPrice).toBe(0);
@@ -179,16 +209,23 @@ describe("createReservation", () => {
             remainingQty: 1,
         });
 
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 2,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 2,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         expect(created).toBeNull();
         expect(await readListingQty(db, listingId)).toBe(1);
         expect(await readDonationQuotaForDay(db, recipientId, utcDay(NOW))).toBeNull();
+        expect(await db.select().from(auditlog).where(eq(auditlog.actorId, recipientId))).toEqual(
+            [],
+        );
     });
 
     it("fails atomically when the daily quota is exhausted", async () => {
@@ -209,13 +246,17 @@ describe("createReservation", () => {
             updatedAt: NOW,
         });
 
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 1,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 1,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         expect(created).toBeNull();
         expect(await readListingQty(db, listingId)).toBe(5);
         const quota = await readDonationQuotaForDay(db, recipientId, day);
@@ -228,18 +269,26 @@ describe("reservation reads", () => {
         const db = createDb(env.DB);
         const consumerId = await seedUser(db);
         const { partnerId, listingId, title } = await seedPartnerWithListing(db);
-        const first = await createDiscountReservation(db, {
-            listingId,
-            consumerId,
-            qty: 1,
-            now: NOW,
-        });
-        const second = await createDiscountReservation(db, {
-            listingId,
-            consumerId,
-            qty: 1,
-            now: new Date(NOW.getTime() + 1000),
-        });
+        const first = await createDiscountReservation(
+            db,
+            {
+                listingId,
+                consumerId,
+                qty: 1,
+                now: NOW,
+            },
+            audit(consumerId, "reservation.create"),
+        );
+        const second = await createDiscountReservation(
+            db,
+            {
+                listingId,
+                consumerId,
+                qty: 1,
+                now: new Date(NOW.getTime() + 1000),
+            },
+            audit(consumerId, "reservation.create"),
+        );
         if (!first || !second) {
             throw new Error("seed failed");
         }
@@ -271,41 +320,70 @@ describe("cancelReservation", () => {
             channel: "donation",
             discountedPrice: null,
         });
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 2,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 2,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
 
-        const cancelled = await cancelReservation(db, created.id, NOW);
+        const cancelled = await cancelReservation(
+            db,
+            created.id,
+            NOW,
+            audit(created.consumerId, "reservation.cancel"),
+        );
         expect(cancelled?.status).toBe("cancelled");
         expect(await readListingQty(db, listingId)).toBe(5);
         const quotaAfter = await readDonationQuotaForDay(db, recipientId, utcDay(NOW));
         expect(quotaAfter?.used).toBe(0);
         const pinRow = await readPinByReservationId(db, created.id);
         expect(pinRow).toBeNull();
-        expect(await cancelReservation(db, created.id, NOW)).toBeNull();
+        expect(
+            await cancelReservation(
+                db,
+                created.id,
+                NOW,
+                audit(created.consumerId, "reservation.cancel"),
+            ),
+        ).toBeNull();
+        expect(await auditActions(db, created.id)).toEqual([
+            "reservation.cancel",
+            "reservation.create",
+        ]);
     });
 
     it("cancels a pending discount claim and restores stock", async () => {
         const db = createDb(env.DB);
         const consumerId = await seedUser(db);
         const { listingId } = await seedPartnerWithListing(db);
-        const created = await createDiscountReservation(db, {
-            listingId,
-            consumerId,
-            qty: 3,
-            now: NOW,
-        });
+        const created = await createDiscountReservation(
+            db,
+            {
+                listingId,
+                consumerId,
+                qty: 3,
+                now: NOW,
+            },
+            audit(consumerId, "reservation.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
-        const cancelled = await cancelReservation(db, created.id, NOW);
+        const cancelled = await cancelReservation(
+            db,
+            created.id,
+            NOW,
+            audit(created.consumerId, "reservation.cancel"),
+        );
         expect(cancelled?.status).toBe("cancelled");
         expect(await readListingQty(db, listingId)).toBe(5);
     });
@@ -355,6 +433,39 @@ describe("expireStaleReservations", () => {
         expect(await readListingQty(db, listingId)).toBe(5);
         expect((await readDonationQuotaForDay(db, recipientId, utcDay(NOW)))?.used).toBe(0);
     });
+
+    it("expires a stale confirmed claim, invalidating its pin, scoped by filter", async () => {
+        const db = createDb(env.DB);
+        const recipientId = await seedUser(db, "verifiedRecipient");
+        const { listingId } = await seedPartnerWithListing(db, {
+            channel: "donation",
+            discountedPrice: null,
+        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 2,
+                pickupBy: new Date("2026-06-02T10:00:00Z"),
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
+        if (!created) {
+            throw new Error("seed failed");
+        }
+        const after = new Date("2026-06-02T11:00:00Z");
+        expect(await expireStaleReservations(db, after, { id: "other" })).toEqual([]);
+        expect(await expireStaleReservations(db, after, { consumerId: recipientId })).toEqual([
+            created.id,
+        ]);
+        expect((await readReservationById(db, created.id))?.status).toBe("expired");
+        expect(await readListingQty(db, listingId)).toBe(5);
+        expect((await readDonationQuotaForDay(db, recipientId, utcDay(NOW)))?.used).toBe(0);
+        expect(await readPinByReservationId(db, created.id)).toBeNull();
+    });
 });
 
 describe("pin validation state", () => {
@@ -365,29 +476,51 @@ describe("pin validation state", () => {
             channel: "donation",
             discountedPrice: null,
         });
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 1,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 1,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
         const reservationId = created.id;
 
         for (let attempt = 1; attempt <= 4; attempt += 1) {
-            const result = await recordFailedPinAttempt(db, reservationId, NOW);
+            const result = await recordFailedPinAttempt(
+                db,
+                reservationId,
+                NOW,
+                audit(created.partnerId, "reservation.validate"),
+            );
             expect(result).toMatchObject({ attempts: attempt, locked: false });
         }
-        const fifth = await recordFailedPinAttempt(db, reservationId, NOW);
+        const fifth = await recordFailedPinAttempt(
+            db,
+            reservationId,
+            NOW,
+            audit(created.partnerId, "reservation.validate"),
+        );
         expect(fifth).toMatchObject({ attempts: 5, locked: true });
 
-        expect(await recordFailedPinAttempt(db, reservationId, NOW)).toBeNull();
+        expect(
+            await recordFailedPinAttempt(
+                db,
+                reservationId,
+                NOW,
+                audit(created.partnerId, "reservation.validate"),
+            ),
+        ).toBeNull();
         const pinState = await readReservationPinState(db, reservationId);
         expect(pinState?.pinLocked).toBe(true);
         expect(pinState?.pinAttempts).toBe(5);
+        expect(await auditActions(db, reservationId)).toHaveLength(6);
     });
 
     it("unlocks a locked pin as admin", async () => {
@@ -397,21 +530,35 @@ describe("pin validation state", () => {
             channel: "donation",
             discountedPrice: null,
         });
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 1,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 1,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
         const reservationId = created.id;
         for (let attempt = 0; attempt < 5; attempt += 1) {
-            await recordFailedPinAttempt(db, reservationId, NOW);
+            await recordFailedPinAttempt(
+                db,
+                reservationId,
+                NOW,
+                audit(created.partnerId, "reservation.validate"),
+            );
         }
-        const unlocked = await unlockReservationPin(db, reservationId, NOW);
+        const unlocked = await unlockReservationPin(
+            db,
+            reservationId,
+            NOW,
+            audit(created.partnerId, "reservation.unlock"),
+        );
         expect(unlocked?.pinAttempts).toBe(0);
         const pinState = await readReservationPinState(db, reservationId);
         expect(pinState?.pinLocked).toBe(false);
@@ -424,20 +571,36 @@ describe("pin validation state", () => {
             channel: "donation",
             discountedPrice: null,
         });
-        const created = await createDonationReservation(db, {
-            listingId,
-            consumerId: recipientId,
-            qty: 1,
-            pinHash: await hashPin(PIN_SECRET, "123456"),
-            now: NOW,
-        });
+        const created = await createDonationReservation(
+            db,
+            {
+                listingId,
+                consumerId: recipientId,
+                qty: 1,
+                pinHash: await hashPin(PIN_SECRET, "123456"),
+                now: NOW,
+            },
+            audit(recipientId, "reservation.create"),
+        );
         if (!created) {
             throw new Error("seed failed");
         }
-        const completed = await completeValidatedReservation(db, created.id, NOW);
+        const completed = await completeValidatedReservation(
+            db,
+            created.id,
+            NOW,
+            audit(created.partnerId, "reservation.validate"),
+        );
         expect(completed?.reservation.status).toBe("completed");
         expect(completed?.receiptId).toBeTruthy();
         expect(await readPinByReservationId(db, created.id)).toBeNull();
-        expect(await completeValidatedReservation(db, created.id, NOW)).toBeNull();
+        expect(
+            await completeValidatedReservation(
+                db,
+                created.id,
+                NOW,
+                audit(created.partnerId, "reservation.validate"),
+            ),
+        ).toBeNull();
     });
 });

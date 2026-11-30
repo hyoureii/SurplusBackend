@@ -1,4 +1,4 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "@/db/db";
 import type { Paged } from "./pagination";
 import { pageParams, paginate } from "./pagination";
@@ -7,6 +7,23 @@ import type { z } from "zod";
 
 export type AuditLog = typeof auditlog.$inferSelect;
 export type AuditLogInsertValues = z.infer<typeof auditlogInsertSchema>;
+
+export type AuditEntry = {
+    actorId: string;
+    action: string;
+    resource: string;
+    resourceId?: string | null;
+    metadata?: Record<string, unknown> | null;
+};
+
+export function auditStatement(db: Database, entry: AuditEntry, now: Date) {
+    const metadata = entry.metadata ? JSON.stringify(entry.metadata) : null;
+    return db
+        .insert(auditlog)
+        .select(
+            sql`SELECT ${crypto.randomUUID()}, ${entry.actorId}, ${entry.action}, ${entry.resource}, ${entry.resourceId ?? null}, ${metadata}, ${now.getTime()} WHERE changes() > 0`,
+        );
+}
 
 export type AuditLogFilters = {
     actorId?: string;

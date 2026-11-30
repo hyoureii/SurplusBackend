@@ -3,6 +3,8 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { isConstraintError, runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { holdListingStockStrict, restoreListingStockStatement } from "@/db/queries/listing";
 import {
     consumeDonationQuotaStatement,
@@ -187,6 +189,7 @@ export async function readReservationDetailById(
 export async function createDiscountReservation(
     db: Database,
     input: CreateReservationInput,
+    audit: AuditEntry,
 ): Promise<Reservation | null> {
     const target = await readReservableListing(db, "discount", input.listingId);
     if (!target) {
@@ -217,6 +220,7 @@ export async function createDiscountReservation(
                     updatedAt: now,
                 })
                 .returning(),
+            auditStatement(db, { ...audit, resourceId: reservationId }, now),
         ]);
         return (results[3] as Reservation[])[0] ?? null;
     } catch (error) {
@@ -230,6 +234,7 @@ export async function createDiscountReservation(
 export async function createDonationReservation(
     db: Database,
     input: CreateDonationReservationInput,
+    audit: AuditEntry,
 ): Promise<Reservation | null> {
     const target = await readReservableListing(db, "donation", input.listingId);
     if (!target) {
@@ -264,6 +269,7 @@ export async function createDonationReservation(
                     updatedAt: now,
                 })
                 .returning(),
+            auditStatement(db, { ...audit, resourceId: reservationId }, now),
             pinInsertStatement(db, {
                 id: pinId,
                 reservationId,
@@ -286,6 +292,7 @@ export async function cancelReservation(
     db: Database,
     reservationId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Reservation | null> {
     const [target] = await db
         .select({
@@ -342,8 +349,10 @@ export async function cancelReservation(
             ),
         );
     }
+    const flipIndex = statements.length - 1;
+    statements.push(auditStatement(db, { ...audit, resourceId: reservationId }, now));
     const results = await runBatch(db, statements);
-    const flipped = (results[statements.length - 1] as { id: string }[])[0];
+    const flipped = (results[flipIndex] as { id: string }[])[0];
     if (!flipped) {
         return null;
     }
@@ -359,6 +368,7 @@ export async function recordFailedPinAttempt(
     db: Database,
     reservationId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<PinAttemptResult | null> {
     const results = await runBatch(db, [
         db
@@ -373,6 +383,7 @@ export async function recordFailedPinAttempt(
                 ),
             )
             .returning({ pinAttempts: reservation.pinAttempts }),
+        auditStatement(db, { ...audit, resourceId: reservationId }, now),
         lockPinStatement(db, reservationId),
     ]);
     const attemptRows = results[0] as { pinAttempts: number }[];
@@ -390,6 +401,7 @@ export async function unlockReservationPin(
     db: Database,
     reservationId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Reservation | null> {
     const target = await readReservationById(db, reservationId);
     if (!target) {
@@ -404,6 +416,7 @@ export async function unlockReservationPin(
             .update(reservation)
             .set({ pinAttempts: 0, updatedAt: now })
             .where(eq(reservation.id, reservationId)),
+        auditStatement(db, { ...audit, resourceId: reservationId }, now),
     ]);
     return readReservationById(db, reservationId);
 }
@@ -412,6 +425,7 @@ export async function completeValidatedReservation(
     db: Database,
     reservationId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<{ reservation: Reservation; receiptId: string } | null> {
     const [target] = await db
         .select({
@@ -450,6 +464,7 @@ export async function completeValidatedReservation(
                 .update(reservation)
                 .set({ status: "completed", receiptId, updatedAt: now })
                 .where(and(eq(reservation.id, reservationId), eq(reservation.status, "confirmed"))),
+            auditStatement(db, { ...audit, resourceId: reservationId }, now),
             invalidatePinStatement(db, reservationId, now),
         ]);
     } catch (error) {
@@ -465,7 +480,80 @@ export async function completeValidatedReservation(
     return { reservation: completed, receiptId };
 }
 
-export async function expireStaleReservations(db: Database, now: Date): Promise<string[]> {
+export type ReservationExpiryFilter = {
+    id?: string;
+    consumerId?: string;
+    partnerId?: string;
+};
+
+type ExpiringReservation = {
+    id: string;
+    listingId: string;
+    qty: number;
+    consumerId: string;
+    createdAt: Date;
+    channel: string;
+};
+
+const expirableStatuses: ReservationStatus[] = ["pending", "confirmed"];
+
+export function expireReservationStatements(
+    db: Database,
+    item: ExpiringReservation,
+    now: Date,
+): BatchItem<"sqlite">[] {
+    const activeGuard: SQL = exists(
+        db
+            .select({ one: sql`1` })
+            .from(reservation)
+            .where(
+                and(eq(reservation.id, item.id), inArray(reservation.status, expirableStatuses)),
+            ),
+    );
+    const statements: BatchItem<"sqlite">[] = [
+        restoreListingStockStatement(db, item.listingId, item.qty, now, activeGuard),
+    ];
+    if (item.channel === "donation") {
+        statements.push(
+            refundDonationQuotaStatement(
+                db,
+                item.consumerId,
+                utcDay(item.createdAt),
+                now,
+                activeGuard,
+            ),
+        );
+    }
+    statements.push(
+        invalidatePinStatement(db, item.id, now, activeGuard),
+        db
+            .update(reservation)
+            .set({ status: "expired", updatedAt: now })
+            .where(and(eq(reservation.id, item.id), inArray(reservation.status, expirableStatuses)))
+            .returning({ id: reservation.id }),
+    );
+    return statements;
+}
+
+export async function expireStaleReservations(
+    db: Database,
+    now: Date,
+    filter: ReservationExpiryFilter = {},
+): Promise<string[]> {
+    const conditions: SQL[] = [
+        inArray(reservation.status, expirableStatuses),
+        lt(reservation.pickupBy, now),
+        isNull(reservation.deletedAt),
+    ];
+    if (filter.id) {
+        conditions.push(eq(reservation.id, filter.id));
+    }
+    if (filter.consumerId) {
+        conditions.push(eq(reservation.consumerId, filter.consumerId));
+    }
+    if (filter.partnerId) {
+        conditions.push(eq(reservation.partnerId, filter.partnerId));
+    }
     const stale = await db
         .select({
             id: reservation.id,
@@ -477,48 +565,19 @@ export async function expireStaleReservations(db: Database, now: Date): Promise<
         })
         .from(reservation)
         .innerJoin(listing, eq(reservation.listingId, listing.id))
-        .where(
-            and(
-                eq(reservation.status, "pending"),
-                lt(reservation.pickupBy, now),
-                isNull(reservation.deletedAt),
-            ),
-        );
+        .where(and(...conditions));
     if (stale.length === 0) {
         return [];
     }
     const statements: BatchItem<"sqlite">[] = [];
-    const flips: BatchItem<"sqlite">[] = [];
+    const flipIndexes: number[] = [];
     for (const item of stale) {
-        const activeGuard: SQL = exists(
-            db
-                .select({ one: sql`1` })
-                .from(reservation)
-                .where(and(eq(reservation.id, item.id), eq(reservation.status, "pending"))),
-        );
-        statements.push(
-            restoreListingStockStatement(db, item.listingId, item.qty, now, activeGuard),
-        );
-        if (item.channel === "donation") {
-            statements.push(
-                refundDonationQuotaStatement(
-                    db,
-                    item.consumerId,
-                    utcDay(item.createdAt),
-                    now,
-                    activeGuard,
-                ),
-            );
-        }
-        flips.push(
-            db
-                .update(reservation)
-                .set({ status: "expired", updatedAt: now })
-                .where(and(eq(reservation.id, item.id), eq(reservation.status, "pending")))
-                .returning({ id: reservation.id }),
-        );
+        statements.push(...expireReservationStatements(db, item, now));
+        flipIndexes.push(statements.length - 1);
     }
-    const results = await runBatch(db, [...statements, ...flips]);
-    const flippedRows = results.slice(statements.length) as { id: string }[][];
-    return flippedRows.flatMap((rows) => rows.map((row) => row.id));
+    const results = await runBatch(db, statements);
+    return flipIndexes.flatMap((index) => {
+        const rows = (results[index] ?? []) as { id: string }[];
+        return rows.map((row) => row.id);
+    });
 }
