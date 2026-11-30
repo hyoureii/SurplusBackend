@@ -4,6 +4,9 @@
     "main": "src/index.ts",
     "compatibility_date": "2026-11-26",
     "send_metrics": false,
+    "vars": {
+        "ENVIRONMENT": "development"
+    },
     "d1_databases": [
         {
             "binding": "DB",
