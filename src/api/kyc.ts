@@ -269,7 +269,7 @@ kycRoutes.post(
     }),
     requireSession,
     requirePermission({ kyc: ["reject"] }),
-    validator("json", rejectSchema, (result, c) => validationHook(result, c)),
+    validator("json", rejectSchema, validationHook),
     async (c) => {
         const body = c.req.valid("json");
         const id = c.req.param("id");
@@ -309,7 +309,7 @@ kycRoutes.post(
     }),
     requireSession,
     requirePermission({ kycdocument: ["upload"] }),
-    validator("json", registerDocumentSchema, (result, c) => validationHook(result, c)),
+    validator("json", registerDocumentSchema, validationHook),
     async (c) => {
         const body = c.req.valid("json");
         const id = c.req.param("id");

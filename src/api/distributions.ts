@@ -61,7 +61,7 @@ distributionRoutes.post(
     }),
     requireSession,
     requirePermission({ distribution: ["create"] }),
-    validator("json", createDistributionSchema, (result, c) => validationHook(result, c)),
+    validator("json", createDistributionSchema, validationHook),
     async (c) => {
         const body = c.req.valid("json");
         const db = createDb(c.env.DB);
@@ -107,7 +107,7 @@ distributionRoutes.get(
     }),
     requireSession,
     requirePermission({ distribution: ["list:me"] }),
-    validator("query", pageQuerySchema, (result, c) => validationHook(result, c)),
+    validator("query", pageQuerySchema, validationHook),
     async (c) => {
         const query = c.req.valid("query");
         const page = await listMyDistributions(
@@ -137,7 +137,7 @@ distributionRoutes.get(
     }),
     requireSession,
     requirePermission({ distribution: ["list:incoming"] }),
-    validator("query", pageQuerySchema, (result, c) => validationHook(result, c)),
+    validator("query", pageQuerySchema, validationHook),
     async (c) => {
         const query = c.req.valid("query");
         const page = await listIncomingDistributions(
@@ -164,7 +164,7 @@ distributionRoutes.get(
     }),
     requireSession,
     requirePermission({ distribution: ["list:own"] }),
-    validator("query", pageQuerySchema, (result, c) => validationHook(result, c)),
+    validator("query", pageQuerySchema, validationHook),
     async (c) => {
         const query = c.req.valid("query");
         const page = await listOwnDistributions(

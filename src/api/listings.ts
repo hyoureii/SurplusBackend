@@ -366,7 +366,7 @@ listingRoutes.patch(
     }),
     requireSession,
     partnerPermission,
-    validator("json", updateListingSchema, (result, c) => validationHook(result, c)),
+    validator("json", updateListingSchema, validationHook),
     async (c) => {
         const body = c.req.valid("json");
         const id = c.req.param("id");

@@ -322,7 +322,7 @@ reservationRoutes.post(
     }),
     requireSession,
     requirePermission({ reservation: ["validate"], pin: ["validate"] }),
-    validator("json", validateSchema, (result, c) => validationHook(result, c)),
+    validator("json", validateSchema, validationHook),
     async (c) => {
         const { pin } = c.req.valid("json");
         const id = c.req.param("id");

@@ -1,19 +1,5 @@
-import type { Context, ValidationTargets } from "hono";
+import type { Context, Env, ValidationTargets } from "hono";
 import { z } from "zod";
-
-export function invalidBody(error: z.ZodError) {
-    return {
-        error: "Invalid request body",
-        details: error.issues.map((issue) => ({
-            path: issue.path.map(String).join("."),
-            message: issue.message,
-        })),
-    };
-}
-
-export function invalidQuery(error: z.ZodError) {
-    return { ...invalidBody(error), error: "Invalid query" };
-}
 
 type ValidationIssue = {
     message: string;
@@ -24,7 +10,10 @@ type ValidationResult =
     | { success: true; target: keyof ValidationTargets }
     | { success: false; error: readonly ValidationIssue[]; target: keyof ValidationTargets };
 
-export function validationHook(result: ValidationResult, c: Context) {
+export function validationHook<E extends Env, P extends string>(
+    result: ValidationResult,
+    c: Context<E, P>,
+) {
     if (result.success) {
         return;
     }
@@ -42,10 +31,6 @@ export function validationHook(result: ValidationResult, c: Context) {
         },
         400,
     );
-}
-
-export function readJsonBody(c: Context): Promise<unknown> {
-    return c.req.json().catch(() => null);
 }
 
 export const pageQuerySchema = z.object({
