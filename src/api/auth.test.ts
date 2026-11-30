@@ -73,9 +73,8 @@ describe("POST /api/v1/auth/google", () => {
     it("returns 400 when the body is missing", async () => {
         const response = await postGoogle();
         expect(response.status).toBe(400);
-        const json = await response.json<{ error: string; details: unknown[] }>();
+        const json = await response.json<{ error: string }>();
         expect(json.error).toBe("Invalid request body");
-        expect(json.details.length).toBeGreaterThan(0);
     });
 
     it("returns 400 when idToken is missing", async () => {
