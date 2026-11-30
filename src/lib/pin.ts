@@ -10,3 +10,8 @@ export async function hashPin(secret: string, pin: string): Promise<string> {
     const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(pin));
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
+export function generatePin(): string {
+    const [value] = crypto.getRandomValues(new Uint32Array(1));
+    return String((value ?? 0) % 1_000_000).padStart(6, "0");
+}

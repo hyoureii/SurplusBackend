@@ -73,6 +73,8 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` sign presigned URLs through the R2 S3-compatible API, PUT URLs for uploads into both buckets and GET URLs for reads from `KYC_STORAGE`. `STORAGE_PUBLIC_BASE_URL` is optional and prefixes `STORAGE` object keys into public URLs for responses. `KYC_STORAGE` has no public base URL
 - `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` build the S3 endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>/<key>` that presigned URLs target. Signing uses the `aws4fetch` library with query-string signing, so no AWS SDK is bundled. `src/lib/storage.ts` owns presigning and public URL resolution
 - `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is optional and builds the HTTPS success and cancel return URLs the webview deep-links back to
+- The return URLs are `<PAYMENT_RETURN_URL_BASE>/success` and `<PAYMENT_RETURN_URL_BASE>/cancel`. Without the var the session is created with no return URLs and Xendit shows its default page
+- Without `STORAGE_PUBLIC_BASE_URL`, `STORAGE` keys resolve to `null` URLs in responses
 
 ### 0.3 Code Smells
 
@@ -485,6 +487,7 @@ Append only, immutable, never soft deleted.
 - Pagination is limit/offset, default 20, max 50, with a paired count query in the same batch returning `total`
 - Reads spanning multiple tables for one endpoint run as one `db.batch` of selects, stitched in JS, never as N+1 loops
 - `STORAGE` keys resolve to URLs by prefixing the bucket's public base at response time, no DB read for the bucket
+- Presigned PUT URLs for uploads into either bucket are valid for `PRESIGN_PUT_TTL_SECONDS = 900` exported from `src/lib/storage.ts`
 - `KYC_STORAGE` keys resolve to presigned GET URLs at response time, valid for `KYC_DOCUMENT_URL_TTL_SECONDS = 900` exported from the kycdocument schema file. The bucket has no public access, so a URL without a valid signature is denied by R2 itself
 
 ### 2.4 Endpoints

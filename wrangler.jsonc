@@ -17,6 +17,10 @@
         {
             "binding": "STORAGE",
             "bucket_name": "surplus-storage"
+        },
+        {
+            "binding": "KYC_STORAGE",
+            "bucket_name": "surplus-kyc"
         }
     ]
 }

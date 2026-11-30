@@ -2,6 +2,7 @@ import { APIError } from "better-auth/api";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { invalidBody } from "@/api/shared";
 import { createAuthFromBindings } from "@/lib/auth";
 import { requireSession, type AuthEnv } from "@/middleware/session";
 
@@ -22,16 +23,6 @@ const updateMeSchema = z
 
 export function apiErrorStatus(error: APIError): ContentfulStatusCode {
     return error.statusCode as ContentfulStatusCode;
-}
-
-function invalidBody(error: z.ZodError) {
-    return {
-        error: "Invalid request body",
-        details: error.issues.map((issue) => ({
-            path: issue.path.map(String).join("."),
-            message: issue.message,
-        })),
-    };
 }
 
 authRoutes.post("/auth/google", async (c) => {

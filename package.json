@@ -12,6 +12,7 @@
         "test": "vitest run"
     },
     "dependencies": {
+        "aws4fetch": "^1.0.20",
         "better-auth": "^1.7.28",
         "drizzle-orm": "^1.0.0-rc.6",
         "hono": "^4.13.16",
