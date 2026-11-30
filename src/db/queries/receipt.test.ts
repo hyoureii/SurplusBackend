@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "@/db/db";
 import type { Database } from "@/db/db";
 import { createReceipt, listPartnerReceipts, readMyReceipts, summarizePartnerCsr } from "./receipt";
+import { distribution } from "@/db/schemas/distribution";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { location } from "@/db/schemas/location";
 import { receipt } from "@/db/schemas/receipt";
@@ -111,16 +112,44 @@ describe("receipts", () => {
 
     it("aggregates CSR numbers from donation receipts and delivered distributions", async () => {
         const db = createDb(env.DB);
-        const { partnerId } = await seedReceiptFixture(db);
-        const summary = await summarizePartnerCsr(db, partnerId);
-        expect(summary).toEqual({
-            donatedItems: 2,
-            donatedValue: 50000,
-            completedDistributions: 0,
+        const { partnerId, consumerId, donationListingId } = await seedReceiptFixture(db);
+        const deliveredAt = new Date("2026-06-03T08:00:00Z");
+        await db.insert(distribution).values([
+            {
+                id: crypto.randomUUID(),
+                listingId: donationListingId,
+                partnerId,
+                recipientId: consumerId,
+                qty: 3,
+                status: "delivered",
+                deliveredAt,
+                createdAt: NOW,
+            },
+            {
+                id: crypto.randomUUID(),
+                listingId: donationListingId,
+                partnerId,
+                recipientId: consumerId,
+                qty: 7,
+                status: "open",
+                createdAt: NOW,
+            },
+        ]);
+        expect(await summarizePartnerCsr(db, partnerId)).toEqual({
+            donatedItems: 5,
+            completedDistributions: 1,
         });
+        expect(
+            await summarizePartnerCsr(db, partnerId, {
+                start: new Date("2026-06-02T00:00:00Z"),
+                end: new Date("2026-06-04T00:00:00Z"),
+            }),
+        ).toEqual({ donatedItems: 3, completedDistributions: 1 });
+        expect(
+            await summarizePartnerCsr(db, partnerId, { end: new Date("2026-06-02T00:00:00Z") }),
+        ).toEqual({ donatedItems: 2, completedDistributions: 0 });
         expect(await summarizePartnerCsr(db, crypto.randomUUID())).toEqual({
             donatedItems: 0,
-            donatedValue: 0,
             completedDistributions: 0,
         });
     });

@@ -1,4 +1,6 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Database } from "@/db/db";
 import type { Paged } from "./pagination";
 import { pageParams, paginate } from "./pagination";
@@ -56,43 +58,58 @@ export async function listPartnerReceipts(
 
 export type PartnerCsrSummary = {
     donatedItems: number;
-    donatedValue: number;
     completedDistributions: number;
 };
+
+export type CsrRange = { start?: Date; end?: Date };
+
+function withinRange(column: SQLiteColumn, range: CsrRange): SQL[] {
+    const conditions: SQL[] = [];
+    if (range.start) {
+        conditions.push(gte(column, range.start));
+    }
+    if (range.end) {
+        conditions.push(lt(column, range.end));
+    }
+    return conditions;
+}
 
 export async function summarizePartnerCsr(
     db: Database,
     partnerId: string,
+    range: CsrRange = {},
 ): Promise<PartnerCsrSummary> {
-    const donationReceiptsWhere = and(
-        eq(receipt.partnerId, partnerId),
-        eq(listing.channel, "donation"),
-        isNull(receipt.deletedAt),
-    );
-    const [donated, completed] = await db.batch([
+    const [donated, delivered] = await db.batch([
         db
-            .select({
-                items: sql<number>`COALESCE(SUM(${receipt.qty}), 0)`,
-                value: sql<number>`COALESCE(SUM(${listing.originalPrice} * ${receipt.qty}), 0)`,
-            })
+            .select({ items: sql<number>`COALESCE(SUM(${receipt.qty}), 0)` })
             .from(receipt)
             .innerJoin(reservation, eq(receipt.reservationId, reservation.id))
             .innerJoin(listing, eq(reservation.listingId, listing.id))
-            .where(donationReceiptsWhere),
+            .where(
+                and(
+                    eq(receipt.partnerId, partnerId),
+                    eq(listing.channel, "donation"),
+                    isNull(receipt.deletedAt),
+                    ...withinRange(receipt.issuedAt, range),
+                ),
+            ),
         db
-            .select({ count: count() })
+            .select({
+                items: sql<number>`COALESCE(SUM(${distribution.qty}), 0)`,
+                count: count(),
+            })
             .from(distribution)
             .where(
                 and(
                     eq(distribution.partnerId, partnerId),
                     eq(distribution.status, "delivered"),
                     isNull(distribution.deletedAt),
+                    ...withinRange(distribution.deliveredAt, range),
                 ),
             ),
     ]);
     return {
-        donatedItems: donated[0]?.items ?? 0,
-        donatedValue: donated[0]?.value ?? 0,
-        completedDistributions: completed[0]?.count ?? 0,
+        donatedItems: (donated[0]?.items ?? 0) + (delivered[0]?.items ?? 0),
+        completedDistributions: delivered[0]?.count ?? 0,
     };
 }

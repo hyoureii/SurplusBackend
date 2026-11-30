@@ -708,6 +708,11 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - there is no donated value figure, since donations carry no price
     - query: optional `from` and `to`, UTC dates `YYYY-MM-DD`, both inclusive, matched against the receipt's `issuedAt` and the distribution's `deliveredAt`. Omitted bounds mean all time, `from` after `to` is `400`
 - `GET /csr/report/export`: donorPartner only, same query and aggregates as a PDF, `application/pdf`, rendered with `pdf-lib`
+- Implementation decisions:
+    - Routes live in `src/api/csr.ts`, aggregates in `summarizePartnerCsr` of `src/db/queries/receipt.ts`, which takes an optional `{ start, end }` range of `start <= t < end`. `to` maps to the start of the next UTC day so the bound stays inclusive
+    - `from` and `to` echo back as given, `null` when omitted. An invalid date or `from` after `to` returns the 2.4 query error shape with `400`
+    - The PDF is one default size `pdf-lib` page in Helvetica, with the title, the partner's name, the period, `donatedItems` and `completedDistributions`. It is sent with `Content-Disposition: attachment; filename="csr-report.pdf"`
+    - Both routes only read, so they write no audit row
 
 #### 2.4.12 audit log
 
