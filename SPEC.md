@@ -618,6 +618,11 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 - `PUT /me/location`: upsert (`update:me`), body `{ "label", "address", "lat", "lng" }`, keeping the one row per user rule of 2.2.7
 - `GET /partners/locations`: all partner locations (`list:partner`), carries `lat` and `lng` for client-side near-me
 - `GET /recipients/locations`: all recipient locations (`list:recipient`)
+- Implementation decisions:
+    - Routes live in `src/api/locations.ts`. Location bodies are the row with ISO timestamps
+    - `PUT` body: `label` optional and nullable, `address` non-empty, `lat` within `[-90, 90]`, `lng` within `[-180, 180]`, unknown fields rejected with `400`. It returns `200` on both create and update, since the client cannot tell which one happens
+    - The two list routes return `{ items }` with every row and no pagination, per 2.2.7. Each item carries `id`, `userId`, `label`, `address`, `lat` and `lng`
+    - The audit action is `location.update` with `resource: "location"` and the location row's id
 
 #### 2.4.6 distributions
 

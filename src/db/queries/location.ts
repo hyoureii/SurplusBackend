@@ -1,5 +1,8 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { location } from "@/db/schemas/location";
 import { user } from "@/db/schemas/user";
 
@@ -26,31 +29,36 @@ export async function upsertMyLocation(
     userId: string,
     values: LocationUpsertValues,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Location> {
-    const [row] = await db
-        .insert(location)
-        .values({
-            id: crypto.randomUUID(),
-            userId,
-            label: values.label ?? null,
-            address: values.address,
-            lat: values.lat,
-            lng: values.lng,
-            createdAt: now,
-        })
-        .onConflictDoUpdate({
-            target: location.userId,
-            targetWhere: isNull(location.deletedAt),
-            set: {
+    const id = (await readMyLocation(db, userId))?.id ?? crypto.randomUUID();
+    const results = await runBatch(db, [
+        db
+            .insert(location)
+            .values({
+                id,
+                userId,
                 label: values.label ?? null,
                 address: values.address,
                 lat: values.lat,
                 lng: values.lng,
-                deletedAt: null,
-            },
-        })
-        .returning();
-    return row as Location;
+                createdAt: now,
+            })
+            .onConflictDoUpdate({
+                target: location.userId,
+                targetWhere: isNull(location.deletedAt),
+                set: {
+                    label: values.label ?? null,
+                    address: values.address,
+                    lat: values.lat,
+                    lng: values.lng,
+                    deletedAt: null,
+                },
+            })
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, now),
+    ]);
+    return (results[0] as Location[])[0] as Location;
 }
 
 export type PartnerLocationRow = {
