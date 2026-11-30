@@ -4,6 +4,9 @@
     "main": "src/index.ts",
     "compatibility_date": "2026-11-26",
     "send_metrics": false,
+    "observability": {
+        "enabled": true
+    },
     "vars": {
         "ENVIRONMENT": "development",
         "R2_ACCOUNT_ID": "41164a4619541f3be62db6688acecb23",
@@ -30,5 +33,69 @@
             "bucket_name": "surplus-kyc-dev",
             "remote": true
         }
-    ]
+    ],
+    "env": {
+        "staging": {
+            "name": "surplus-api-staging",
+            "vars": {
+                "ENVIRONMENT": "staging",
+                "BETTER_AUTH_URL": "https://staging-surplus-api.hyourei.com",
+                "PAYMENT_RETURN_URL_BASE": "https://staging-surplus-api.hyourei.com/payments",
+                "R2_ACCOUNT_ID": "41164a4619541f3be62db6688acecb23",
+                "STORAGE_BUCKET_NAME": "surplus-storage-staging",
+                "KYC_STORAGE_BUCKET_NAME": "surplus-kyc-staging",
+                "STORAGE_PUBLIC_BASE_URL": "https://staging-surplus-storage.hyourei.com"
+            },
+            "d1_databases": [
+                {
+                    "binding": "DB",
+                    "database_name": "surplus-db-staging",
+                    "database_id": "local",
+                    "migrations_dir": "src/db/migrations",
+                    "migrations_pattern": "src/db/migrations/*/migration.sql"
+                }
+            ],
+            "r2_buckets": [
+                {
+                    "binding": "STORAGE",
+                    "bucket_name": "surplus-storage-staging"
+                },
+                {
+                    "binding": "KYC_STORAGE",
+                    "bucket_name": "surplus-kyc-staging"
+                }
+            ]
+        },
+        "production": {
+            "name": "surplus-api-production",
+            "vars": {
+                "ENVIRONMENT": "production",
+                "BETTER_AUTH_URL": "https://surplus-api.hyourei.com",
+                "PAYMENT_RETURN_URL_BASE": "https://surplus-api.hyourei.com/payments",
+                "R2_ACCOUNT_ID": "41164a4619541f3be62db6688acecb23",
+                "STORAGE_BUCKET_NAME": "surplus-storage-production",
+                "KYC_STORAGE_BUCKET_NAME": "surplus-kyc-production",
+                "STORAGE_PUBLIC_BASE_URL": "https://surplus-storage.hyourei.com"
+            },
+            "d1_databases": [
+                {
+                    "binding": "DB",
+                    "database_name": "surplus-db-production",
+                    "database_id": "local",
+                    "migrations_dir": "src/db/migrations",
+                    "migrations_pattern": "src/db/migrations/*/migration.sql"
+                }
+            ],
+            "r2_buckets": [
+                {
+                    "binding": "STORAGE",
+                    "bucket_name": "surplus-storage-production"
+                },
+                {
+                    "binding": "KYC_STORAGE",
+                    "bucket_name": "surplus-kyc-production"
+                }
+            ]
+        }
+    }
 }

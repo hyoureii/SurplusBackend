@@ -803,6 +803,9 @@ The backend ships as one Cloudflare Worker per environment. There are two enviro
 - Worker names are `surplus-api-staging` and `surplus-api-production`. Binding names stay `DB`, `STORAGE` and `KYC_STORAGE` per 0.2
 - Each environment owns one D1 database and two R2 buckets. The D1 databases are `surplus-db-staging` and `surplus-db-production`. The public listing image buckets are `surplus-storage-staging` and `surplus-storage-production`. The private KYC buckets are `surplus-kyc-staging` and `surplus-kyc-production`. Secrets are per environment and set with `wrangler secret put --env <env>` per 0.2.3
 - Pushing to `main` deploys staging. Pushing a `v*` tag deploys production, and the production deploy job targets the GitHub environment `production` which requires a manual approval before it runs. Pull requests run the checks of 3.3 and deploy nothing
+- All environments live in the same Cloudflare account, so every env block sets the same `R2_ACCOUNT_ID` as the top-level `vars`
+- The env blocks keep `migrations_dir` and `migrations_pattern` of 0.2.2 on their D1 binding. Their R2 bindings omit `remote`, since a deployed worker always reads the real buckets
+- `package.json` has no plain `deploy` script. `deploy:staging` and `deploy:production` run `wrangler deploy --env <env> --minify`
 
 ### 3.2 Cloudflare resources
 
@@ -825,6 +828,13 @@ One GitHub Actions workflow per the 3.1 branch mapping. The steps run in this or
 3. `wrangler d1 migrations apply <db-name> --env <env> --remote`
 4. `wrangler deploy --env <env> --minify`
 
+Implementation decisions:
+
+- The workflow lives in `.github/workflows/deploy.yml` with three jobs. `check` runs steps 1 and 2 on every pull request, every push to `main` and every `v*` tag. `deploy-staging` and `deploy-production` need `check` and run steps 1, 3 and 4, step 4 through the `deploy:<env>` scripts of 3.1
+- CI runs `bun run format:check` in place of `bun run format`, since `format` rewrites files and can never fail
+- `bun install --frozen-lockfile`, so a lockfile out of sync with `package.json` fails the run
+- Runs on the same ref share a concurrency group. Pull request runs cancel the older run, deploy runs queue so a migration is never interrupted
+
 The order matters. Old code on a new schema is safe, new code on an old schema is not, so migrations always precede deploy. A deploy failure after applied migrations is harmless, the previous worker version runs fine on the new schema.
 
 Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back with `wrangler rollback`. Data rolls back with D1 time travel inside its 30 day window. Schema never rolls back, migrations only move forward per 0.2.2, a bad migration gets a forward fix.
@@ -833,6 +843,7 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 
 - Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
 - Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and the required `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS, plus `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` per 0.2.3 matching that env's buckets of 3.1. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
+- `PAYMENT_RETURN_URL_BASE` is the worker's origin plus `/payments`, `https://staging-surplus-api.hyourei.com/payments` and `https://surplus-api.hyourei.com/payments`. Nothing is served there per 0.2.3, the app only intercepts it
 - `ENVIRONMENT` per 0.2.3 is a var in every env block, `staging` and `production` matching the env name
 - Both environments run Xendit development mode keys today. At launch, the production values of `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN` swap to the live mode values of the same account once it is verified, no code change
 
