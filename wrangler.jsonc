@@ -12,5 +12,11 @@
             "migrations_dir": "src/db/migrations",
             "migrations_pattern": "src/db/migrations/*/migration.sql"
         }
+    ],
+    "r2_buckets": [
+        {
+            "binding": "STORAGE",
+            "bucket_name": "surplus-storage"
+        }
     ]
 }

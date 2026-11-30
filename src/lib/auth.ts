@@ -24,6 +24,22 @@ export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
                 clientSecret: env.GOOGLE_CLIENT_SECRET,
             },
         },
+        user: {
+            additionalFields: {
+                lastKnownLat: {
+                    type: "number",
+                    required: false,
+                },
+                lastKnownLng: {
+                    type: "number",
+                    required: false,
+                },
+                lastKnownAt: {
+                    type: "date",
+                    required: false,
+                },
+            },
+        },
         plugins: [bearer(), admin({ ac: accessControl, roles })],
     });
 }

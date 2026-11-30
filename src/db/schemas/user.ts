@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 export const user = sqliteTable("user", {
@@ -8,6 +8,9 @@ export const user = sqliteTable("user", {
     emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
     image: text("image"),
     role: text("role"),
+    lastKnownLat: real("last_known_lat"),
+    lastKnownLng: real("last_known_lng"),
+    lastKnownAt: integer("last_known_at", { mode: "timestamp_ms" }),
     banned: integer("banned", { mode: "boolean" }).notNull().default(false),
     banReason: text("ban_reason"),
     banExpires: integer("ban_expires", { mode: "timestamp_ms" }),
@@ -22,6 +25,9 @@ export const userInsertSchema = z.object({
     emailVerified: z.boolean(),
     image: z.string().nullish(),
     role: z.string().nullish(),
+    lastKnownLat: z.number().nullish(),
+    lastKnownLng: z.number().nullish(),
+    lastKnownAt: z.date().nullish(),
     banned: z.boolean().default(false),
     banReason: z.string().nullish(),
     banExpires: z.date().nullish(),
