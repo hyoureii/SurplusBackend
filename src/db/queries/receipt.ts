@@ -1,13 +1,11 @@
-import { and, count, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, like, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Database } from "@/db/db";
 import type { Paged } from "./pagination";
 import { pageParams, paginate } from "./pagination";
 import { distribution } from "@/db/schemas/distribution";
-import { listing } from "@/db/schemas/listing";
 import { receipt, receiptInsertSchema } from "@/db/schemas/receipt";
-import { reservation } from "@/db/schemas/reservation";
 import type { z } from "zod";
 
 export type Receipt = typeof receipt.$inferSelect;
@@ -83,12 +81,10 @@ export async function summarizePartnerCsr(
         db
             .select({ items: sql<number>`COALESCE(SUM(${receipt.qty}), 0)` })
             .from(receipt)
-            .innerJoin(reservation, eq(receipt.reservationId, reservation.id))
-            .innerJoin(listing, eq(reservation.listingId, listing.id))
             .where(
                 and(
                     eq(receipt.partnerId, partnerId),
-                    eq(listing.channel, "donation"),
+                    like(receipt.orderCode, "DN-%"),
                     isNull(receipt.deletedAt),
                     ...withinRange(receipt.issuedAt, range),
                 ),

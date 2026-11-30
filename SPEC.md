@@ -704,7 +704,7 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 #### 2.4.11 csr report
 
 - `GET /csr/report`: donorPartner only, JSON aggregates over the partner's donations, `{ "from", "to", "donatedItems", "completedDistributions" }`
-    - only donations count. `donatedItems` sums `qty` over receipts of completed donation channel reservations plus `qty` over `delivered` distributions. `completedDistributions` counts the `delivered` distributions. Discount sales are excluded
+    - only donations count. `donatedItems` sums `qty` over donation receipts plus `qty` over `delivered` distributions. A receipt counts as a donation when its `orderCode` carries the `DN-` prefix of 2.2.6, which records the channel at purchase time, so a discount sale stays excluded after the listing is later converted per 2.4.1. `completedDistributions` counts the `delivered` distributions. Discount sales are excluded
     - there is no donated value figure, since donations carry no price
     - query: optional `from` and `to`, UTC dates `YYYY-MM-DD`, both inclusive, matched against the receipt's `issuedAt` and the distribution's `deliveredAt`. Omitted bounds mean all time, `from` after `to` is `400`
 - `GET /csr/report/export`: donorPartner only, same query and aggregates as a PDF, `application/pdf`, rendered with `pdf-lib`

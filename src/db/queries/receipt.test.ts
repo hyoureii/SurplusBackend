@@ -135,6 +135,33 @@ describe("receipts", () => {
                 createdAt: NOW,
             },
         ]);
+        const saleReservationId = crypto.randomUUID();
+        await db.insert(reservation).values({
+            id: saleReservationId,
+            orderCode: `DS-${crypto.randomUUID()}`,
+            listingId: donationListingId,
+            partnerId,
+            consumerId,
+            qty: 4,
+            totalPrice: 40000,
+            pickupBy: NOW,
+            locationId: (await db.select().from(reservation).limit(1))[0]!.locationId,
+            status: "completed",
+            createdAt: NOW,
+            updatedAt: NOW,
+        });
+        await createReceipt(db, {
+            id: crypto.randomUUID(),
+            reservationId: saleReservationId,
+            partnerId,
+            consumerId,
+            orderCode: `DS-${crypto.randomUUID()}`,
+            title: "Sold before conversion",
+            qty: 4,
+            totalAmount: 40000,
+            issuedAt: NOW,
+            createdAt: NOW,
+        });
         expect(await summarizePartnerCsr(db, partnerId)).toEqual({
             donatedItems: 5,
             completedDistributions: 1,
