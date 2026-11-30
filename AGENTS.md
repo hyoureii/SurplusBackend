@@ -7,6 +7,7 @@
 
 ## Files Editing
 
-- Always run `bun check`, `bun run lint`, `bun run format` and `bun run test` (not `bun test`!) after making a change and make sure there are no linting errors nor testing fails.
+- Always run `bun check`, `bun run lint`, `bun run format` and `bun run test` (not `bun test`!) after making a change on source files and make sure there are no linting errors nor testing fails.
+    - If only working on project specs, skip this
 - **Dont** ever use comments, unless its already in the file
 - If new decisions are made and were not on the spec, add it where appropriate

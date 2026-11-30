@@ -450,7 +450,13 @@ Append only, immutable, never soft deleted.
 - Every query function takes the Drizzle instance as its first argument, so tests pass a fresh instance per test
 - Query functions return rows or `null`, never HTTP responses. Mapping rows to response bodies and status codes stays in `api/`
 - Function names mirror the access action they serve, `browseListings`, `readMyReservations`, `listPartnerReservations`, keeping the permission mapping in 1.2.2 visible at the call site
-- Relations are declared with `relations()` in the schema files for typing, but queries hand-write joins with explicitly selected columns so response shapes stay controlled
+- Relations are declared once with drizzle v2 `defineRelations` in `src/db/schemas/relations.ts` and passed to `drizzle()` in `src/db/db.ts`, since drizzle-orm 1.0 removed the per-file `relations()` API. Queries still hand-write joins with explicitly selected columns so response shapes stay controlled
+- `src/db/db.ts` exports `type Database`, used as the first argument of every query function, and `runBatch` for building batches from statement lists
+- Statements that join into a batch are exposed as `...Statement` builders next to the async functions that run them alone, so endpoints compose lazy expiry, stock, quota and order code writes into one batch
+- A conditional write that must abort its batch computes its new value through a guarded subquery, which yields `NULL` and trips the `NOT NULL` constraint when the condition fails. Query functions catch only constraint errors from a batch and return `null`, every other error is rethrown
+- D1's batch maps joined rows positionally by column name, so two joined columns sharing a name collide. Joined selections alias such columns with `sql\`...\`.as(...)`
+- The order sequence row is created lazily per scope with `nextNumber = 0` and incremented in the same batch, so the first code of a scope is `DS-0001` or `DN-0001`
+- Pin hashes are a plain SHA-256 hex digest of the 6 digit pin through `crypto.subtle`. The pin is random, single purpose and capped at `PIN_MAX_ATTEMPTS`, an HMAC with a server secret is a later upgrade
 - D1 has no interactive transactions. Single writes are atomic on their own. Multi-statement write units run through `db.batch([...])`, which executes in order as one implicit transaction and rolls back together
 - Race safety comes from conditional updates. Quota consumption is `UPDATE ... SET used = used + 1 WHERE userId = ? AND day = ? AND used < 30 RETURNING used`, the order sequence is `UPDATE ordersequence SET nextNumber = nextNumber + 1 WHERE scope = ? RETURNING nextNumber`. D1 serializes writes through a single writer, so a failed condition rolls back the whole batch
 - Reads always filter `deletedAt IS NULL`. Browse queries also filter `status = 'active'`, `remainingQty > 0` and `safeUntil > now`
@@ -608,3 +614,63 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 - `GET /audit`: admin only, filters `actorId`, `action` and `resource`, paginated, newest first
 
 ## 3. Deployment
+
+The backend ships as one Cloudflare Worker per environment. There are two environments, staging and production, deployed by GitHub Actions. Local development through `wrangler dev` with local D1 and `.env` stays as defined in 0.2 and is out of scope here.
+
+### 3.1 Environments
+
+- wrangler.jsonc defines `env.staging` and `env.production`. The top-level config stays the local dev base and is never deployed, `wrangler deploy` without `--env` is not used in this project
+- Worker names are `surplus-api-staging` and `surplus-api-production`. Binding names stay `DB` and `STORAGE` per 0.2
+- Each environment owns one D1 database and one R2 bucket, named `surplus-db-staging`, `surplus-db-production`, `surplus-storage-staging` and `surplus-storage-production`. Secrets are per environment and set with `wrangler secret put --env <env>` per 0.2.3
+- Pushing to `main` deploys staging. Pushing a `v*` tag deploys production, and the production deploy job targets the GitHub environment `production` which requires a manual approval before it runs. Pull requests run the checks of 3.3 and deploy nothing
+
+### 3.2 Cloudflare resources
+
+One-time setup per environment:
+
+- One D1 database with location hint `apac` so reads and writes stay close to Indonesia. The real `database_id` replaces the `local` placeholder in that env block
+- The hyourei.com zone lives on Cloudflare, worker custom domains and R2 custom domains both require it. The production worker answers on `surplus-api.hyourei.com` and staging on `staging-surplus-api.hyourei.com`
+- One R2 bucket served through an R2 custom domain, `surplus-storage.hyourei.com` for production and `staging-surplus-storage.hyourei.com` for staging, each the value of that env's `STORAGE_PUBLIC_BASE_URL` var. The `r2.dev` public URL is rate limited and is not used
+- One R2 S3 API token scoped to that env's bucket only. Its credentials become the values of `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, used by the presign endpoints per 2.4.1 and 2.4.7
+- One Cloudflare API token for CI with Workers Scripts edit and D1 edit permissions. Its value and the account id live as the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+
+### 3.3 Deploy pipeline
+
+One GitHub Actions workflow per the 3.1 branch mapping. The steps run in this order:
+
+1. `bun install`
+2. the AGENTS.md gate, `bun check`, `bun run lint`, `bun run format` and `bun run test`. Any failure stops the deploy
+3. `wrangler d1 migrations apply <db-name> --env <env> --remote`
+4. `wrangler deploy --env <env> --minify`
+
+The order matters. Old code on a new schema is safe, new code on an old schema is not, so migrations always precede deploy. A deploy failure after applied migrations is harmless, the previous worker version runs fine on the new schema.
+
+Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back with `wrangler rollback`. Data rolls back with D1 time travel inside its 30 day window. Schema never rolls back, migrations only move forward per 0.2.2, a bad migration gets a forward fix.
+
+### 3.4 Secrets and vars
+
+- Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
+- Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and `PAYMENT_RETURN_URL_BASE` per 2.4.3, both HTTPS. `BETTER_AUTH_URL` stays optional per 0.2.3
+- Both environments run Xendit development mode keys today. At launch, the production values of `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN` swap to the live mode values of the same account once it is verified, no code change
+
+### 3.5 External registrations
+
+- One Xendit account in development mode serves both environments today. Its callback URL points at the staging webhook route, `https://staging-surplus-api.hyourei.com/api/v1/payments/webhook`, and its callback token is the value of `XENDIT_WEBHOOK_TOKEN` in both environments
+- Until launch only staging receives webhook deliveries. Production discount checkout creates sessions that never complete, since the completion event always lands on staging. Donations do not use Xendit and work in both environments
+- At launch, the live callback URL is registered to `https://surplus-api.hyourei.com/api/v1/payments/webhook` and the production secrets carry the live mode values per 3.4, no code change
+- Google OAuth needs no per environment redirect config. The 1.1 flow verifies the ID token against `GOOGLE_CLIENT_ID` only
+
+### 3.6 Observability
+
+- wrangler.jsonc enables `observability`. Logs are readable in the Cloudflare dashboard and through `wrangler tail`
+- No external monitoring in v1. Xendit retries webhook deliveries up to six times, and the 2.4.3 idempotency makes redelivery safe
+
+### 3.7 First deploy runbook
+
+Run once per environment, in order:
+
+1. Create the D1 database and the R2 bucket per 3.2, record the `database_id` in wrangler.jsonc
+2. Attach the worker custom domain and the R2 custom domain per 3.2
+3. Set every secret of 3.4 with `wrangler secret put`
+4. Register the Xendit development mode callback URL to staging per 3.5, production's registration happens at launch
+5. Push to `main` or tag `v*`, the 3.3 pipeline applies migrations and deploys
