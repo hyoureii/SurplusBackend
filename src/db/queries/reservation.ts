@@ -164,6 +164,18 @@ export async function listPartnerReservations(
     return paginate<ReservationListItem>(db, params, itemsQuery, countQuery);
 }
 
+export async function readReservationByOrderCode(
+    db: Database,
+    orderCode: string,
+): Promise<Reservation | null> {
+    const [row] = await db
+        .select()
+        .from(reservation)
+        .where(and(eq(reservation.orderCode, orderCode), isNull(reservation.deletedAt)))
+        .limit(1);
+    return (row as Reservation | undefined) ?? null;
+}
+
 export async function readReservationById(db: Database, id: string): Promise<Reservation | null> {
     const [row] = await db
         .select()
@@ -486,7 +498,7 @@ export type ReservationExpiryFilter = {
     partnerId?: string;
 };
 
-type ExpiringReservation = {
+export type ExpiringReservation = {
     id: string;
     listingId: string;
     qty: number;
@@ -501,14 +513,13 @@ export function expireReservationStatements(
     db: Database,
     item: ExpiringReservation,
     now: Date,
+    fromStatuses: ReservationStatus[] = expirableStatuses,
 ): BatchItem<"sqlite">[] {
     const activeGuard: SQL = exists(
         db
             .select({ one: sql`1` })
             .from(reservation)
-            .where(
-                and(eq(reservation.id, item.id), inArray(reservation.status, expirableStatuses)),
-            ),
+            .where(and(eq(reservation.id, item.id), inArray(reservation.status, fromStatuses))),
     );
     const statements: BatchItem<"sqlite">[] = [
         restoreListingStockStatement(db, item.listingId, item.qty, now, activeGuard),
@@ -529,7 +540,7 @@ export function expireReservationStatements(
         db
             .update(reservation)
             .set({ status: "expired", updatedAt: now })
-            .where(and(eq(reservation.id, item.id), inArray(reservation.status, expirableStatuses)))
+            .where(and(eq(reservation.id, item.id), inArray(reservation.status, fromStatuses)))
             .returning({ id: reservation.id }),
     );
     return statements;
@@ -580,4 +591,31 @@ export async function expireStaleReservations(
         const rows = (results[index] ?? []) as { id: string }[];
         return rows.map((row) => row.id);
     });
+}
+
+export async function readExpiringReservation(
+    db: Database,
+    reservationId: string,
+    fromStatuses: ReservationStatus[] = expirableStatuses,
+): Promise<ExpiringReservation | null> {
+    const [row] = await db
+        .select({
+            id: reservation.id,
+            listingId: reservation.listingId,
+            qty: reservation.qty,
+            consumerId: reservation.consumerId,
+            createdAt: reservation.createdAt,
+            channel: listing.channel,
+        })
+        .from(reservation)
+        .innerJoin(listing, eq(reservation.listingId, listing.id))
+        .where(
+            and(
+                eq(reservation.id, reservationId),
+                inArray(reservation.status, fromStatuses),
+                isNull(reservation.deletedAt),
+            ),
+        )
+        .limit(1);
+    return row ?? null;
 }

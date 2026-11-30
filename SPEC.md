@@ -563,6 +563,17 @@ General rules:
     - the correct pin completes the reservation, issues the receipt and clears the pin
     - `409` when the reservation is not `confirmed`
 - `POST /reservations/:id/unlock`: admin only, resets `pinAttempts` and clears `locked`
+- Implementation decisions:
+    - Routes live in `src/api/reservations.ts`. `POST /reservations` loads the listing first, returning `404` when it is missing or deleted, then checks `create:discount` or `create:donation` from the listing's channel through `hasPermission` in `src/middleware/permission.ts`, returning `403` when the role lacks it. A listing that exists but is not `active` returns `409` with stock out
+    - Body validation: `qty >= 1`, `pickupBy` an ISO timestamp in the future, unknown fields rejected with `400`
+    - Reservation bodies are the row with ISO timestamps. List and detail items add `listingImageUrl` resolved per 2.3
+    - `GET /reservations/:id` returns `404` to anyone who is neither the consumer nor the owning partner. `cancel` returns `404` on a missing reservation and `403` to a non-party. `pin` and `validate` follow the same `404` then `403` order
+    - The plain donation pin rides on the create response as `pin`
+    - A wrong pin returns `409 { "error", "attempts" }`. The attempt that reaches the cap returns `423`
+    - `POST /reservations/:id/pin` overwrites the live pin row's hash in place, guarded by `locked = false`, keeping the one pin row per reservation of 2.2.4
+    - `unlock` returns `404` on a missing reservation
+    - Audit actions are `reservation.create` with metadata `{ channel }`, `reservation.cancel`, `reservation.pin`, `reservation.validate` with metadata `{ result: "wrong" | "completed" }`, and `reservation.unlock`, all with `resource: "reservation"`. A wrong pin attempt is audited too, since the attempt counter is a mutation
+    - Lazy expiry runs on the touched reservation before every reservation route, and on the caller's reservations before the list routes
 
 #### 2.4.3 payments
 

@@ -1,6 +1,9 @@
 import { and, eq, exists, gte, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import { PIN_MAX_ATTEMPTS, pin } from "@/db/schemas/pin";
 import { reservation } from "@/db/schemas/reservation";
 
@@ -17,6 +20,28 @@ export function pinInsertStatement(
         locked: false,
         createdAt: input.now,
     });
+}
+
+export async function rotatePin(
+    db: Database,
+    input: { reservationId: string; pinHash: string; now: Date },
+    audit: AuditEntry,
+): Promise<Pin | null> {
+    const results = await runBatch(db, [
+        db
+            .update(pin)
+            .set({ pinHash: input.pinHash })
+            .where(
+                and(
+                    eq(pin.reservationId, input.reservationId),
+                    eq(pin.locked, false),
+                    isNull(pin.deletedAt),
+                ),
+            )
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: input.reservationId }, input.now),
+    ]);
+    return (results[0] as Pin[])[0] ?? null;
 }
 
 export function unlockedPinGuard(db: Database, reservationId: string): SQL {
