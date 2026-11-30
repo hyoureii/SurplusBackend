@@ -1,12 +1,8 @@
 import { Hono } from "hono";
+import { describeRoute, validator } from "hono-openapi";
 import { z } from "zod";
-import {
-    invalidBody,
-    invalidQuery,
-    pageQuerySchema,
-    readJsonBody,
-    serializeRow,
-} from "@/api/shared";
+import { errorResponses, jsonResponse, paginated } from "@/api/openapi";
+import { pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import type { AuditEntry } from "@/db/queries/auditlog";
 import { expireStaleListings, readListingById } from "@/db/queries/listing";
@@ -25,6 +21,7 @@ import {
     unlockReservationPin,
 } from "@/db/queries/reservation";
 import type { Reservation, ReservationListItem } from "@/db/queries/reservation";
+import { reservationInsertSchema, reservationStatus } from "@/db/schemas/reservation";
 import { parseEnv, type Env } from "@/lib/env";
 import { generatePin, hashPin } from "@/lib/pin";
 import { publicUrl } from "@/lib/storage";
@@ -41,6 +38,36 @@ const createReservationSchema = z.strictObject({
 
 const validateSchema = z.strictObject({ pin: z.string().regex(/^\d{6}$/) });
 
+const reservationRowSchema = reservationInsertSchema.extend({
+    status: reservationStatus,
+    paymentId: z.string().nullable(),
+    pinId: z.string().nullable(),
+    receiptId: z.string().nullable(),
+    pinAttempts: z.number().int(),
+    pickupBy: z.iso.datetime(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    deletedAt: z.iso.datetime().nullable(),
+});
+
+const reservationSchema = reservationRowSchema.meta({ ref: "Reservation" });
+
+const createdReservationSchema = reservationRowSchema.extend({
+    pin: z.string().optional().meta({ description: "Plain pin, donation claims only" }),
+});
+
+const reservationListItemSchema = reservationRowSchema
+    .omit({ updatedAt: true, deletedAt: true })
+    .extend({
+        listingTitle: z.string(),
+        listingImageKey: z.string(),
+        listingChannel: z.string(),
+        listingImageUrl: z.string().nullable(),
+    })
+    .meta({ ref: "ReservationListItem" });
+
+const pinResponseSchema = z.object({ pin: z.string() });
+
 function reservationBody(row: Reservation) {
     return serializeRow(row);
 }
@@ -55,23 +82,31 @@ function reservationAudit(actorId: string, action: string, metadata?: Record<str
 
 reservationRoutes.post(
     "/reservations",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "Reserve a listing",
+        description:
+            "Needs `reservation:create:discount` for a discount listing or `reservation:create:donation` for a donation listing, checked after the listing loads. Donation claims carry the plain `pin` once.",
+        responses: {
+            201: jsonResponse("The created reservation", createdReservationSchema),
+            ...errorResponses(400, 401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["read:me"] }),
+    validator("json", createReservationSchema, validationHook),
     async (c) => {
-        const parsed = createReservationSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
+        const body = c.req.valid("json");
         const now = new Date();
-        const pickupBy = parsed.data.pickupBy ? new Date(parsed.data.pickupBy) : undefined;
+        const pickupBy = body.pickupBy ? new Date(body.pickupBy) : undefined;
         if (pickupBy && pickupBy <= now) {
             return c.json({ error: "pickupBy must be in the future" }, 400);
         }
         const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         const user = c.var.user;
-        await expireStaleListings(db, now, { id: parsed.data.listingId });
-        const target = await readListingById(db, parsed.data.listingId);
+        await expireStaleListings(db, now, { id: body.listingId });
+        const target = await readListingById(db, body.listingId);
         if (!target) {
             return c.json({ error: "Not found" }, 404);
         }
@@ -85,7 +120,7 @@ reservationRoutes.post(
         const input = {
             listingId: target.id,
             consumerId: user.id,
-            qty: parsed.data.qty,
+            qty: body.qty,
             pickupBy,
             now,
         };
@@ -112,50 +147,66 @@ reservationRoutes.post(
 
 reservationRoutes.get(
     "/reservations",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "List the caller's reservations",
+        description:
+            "Needs `reservation:read:me`. Returns the caller's own reservations, newest first.",
+        responses: {
+            200: jsonResponse("A page of reservations", paginated(reservationListItemSchema)),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["read:me"] }),
+    validator("query", pageQuerySchema, validationHook),
     async (c) => {
-        const parsed = pageQuerySchema.safeParse(c.req.query());
-        if (!parsed.success) {
-            return c.json(invalidQuery(parsed.error), 400);
-        }
+        const query = c.req.valid("query");
         const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         await expireStaleReservations(db, new Date(), { consumerId: c.var.user.id });
-        const page = await readMyReservations(
-            db,
-            c.var.user.id,
-            parsed.data.page,
-            parsed.data.limit,
-        );
+        const page = await readMyReservations(db, c.var.user.id, query.page, query.limit);
         return c.json({ ...page, items: page.items.map((item) => reservationListBody(env, item)) });
     },
 );
 
 reservationRoutes.get(
     "/reservations/partner",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "List incoming orders for the partner's listings",
+        description:
+            "Needs `reservation:read:partner`. Returns reservations on the caller's listings, newest first.",
+        responses: {
+            200: jsonResponse("A page of reservations", paginated(reservationListItemSchema)),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["read:partner"] }),
+    validator("query", pageQuerySchema, validationHook),
     async (c) => {
-        const parsed = pageQuerySchema.safeParse(c.req.query());
-        if (!parsed.success) {
-            return c.json(invalidQuery(parsed.error), 400);
-        }
+        const query = c.req.valid("query");
         const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         await expireStaleReservations(db, new Date(), { partnerId: c.var.user.id });
-        const page = await listPartnerReservations(
-            db,
-            c.var.user.id,
-            parsed.data.page,
-            parsed.data.limit,
-        );
+        const page = await listPartnerReservations(db, c.var.user.id, query.page, query.limit);
         return c.json({ ...page, items: page.items.map((item) => reservationListBody(env, item)) });
     },
 );
 
 reservationRoutes.get(
     "/reservations/:id",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "Read one reservation",
+        description:
+            "Needs `reservation:read:me`. Only the consumer or the owning partner can read it, anyone else gets `404`.",
+        responses: {
+            200: jsonResponse("The reservation", reservationListItemSchema),
+            ...errorResponses(401, 403, 404),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["read:me"] }),
     async (c) => {
@@ -173,6 +224,16 @@ reservationRoutes.get(
 
 reservationRoutes.post(
     "/reservations/:id/cancel",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "Cancel a pending or confirmed reservation",
+        description:
+            "Needs `reservation:cancel`. Only the consumer or the owning partner can cancel. A settled discount order is not refunded.",
+        responses: {
+            200: jsonResponse("The cancelled reservation", reservationSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["cancel"] }),
     async (c) => {
@@ -202,6 +263,16 @@ reservationRoutes.post(
 
 reservationRoutes.post(
     "/reservations/:id/pin",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "Issue a fresh pickup pin",
+        description:
+            "Needs `reservation:read:me`. Only the consumer, on a `confirmed` reservation whose pin is not locked. The plain pin is returned once.",
+        responses: {
+            200: jsonResponse("The new pin", pinResponseSchema),
+            ...errorResponses(401, 403, 404, 409, 423),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["read:me"] }),
     async (c) => {
@@ -239,13 +310,21 @@ reservationRoutes.post(
 
 reservationRoutes.post(
     "/reservations/:id/validate",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "Validate a pickup pin and complete the reservation",
+        description:
+            "Needs `reservation:validate` and `pin:validate`. Only the owning partner. A wrong pin returns `409` with `attempts`, and the pin locks at the attempt cap.",
+        responses: {
+            200: jsonResponse("The completed reservation", reservationSchema),
+            ...errorResponses(400, 401, 403, 404, 409, 423),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["validate"], pin: ["validate"] }),
+    validator("json", validateSchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = validateSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
+        const { pin } = c.req.valid("json");
         const id = c.req.param("id");
         const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
@@ -264,7 +343,7 @@ reservationRoutes.post(
         if (state.pinLocked) {
             return c.json({ error: "Pin is locked" }, 423);
         }
-        if ((await hashPin(env.PIN_HASH_SECRET, parsed.data.pin)) !== state.pinHash) {
+        if ((await hashPin(env.PIN_HASH_SECRET, pin)) !== state.pinHash) {
             const attempt = await recordFailedPinAttempt(
                 db,
                 id,
@@ -291,6 +370,16 @@ reservationRoutes.post(
 
 reservationRoutes.post(
     "/reservations/:id/unlock",
+    describeRoute({
+        tags: ["reservations"],
+        summary: "Unlock a locked pin",
+        description:
+            "Needs `reservation:unlock` (admin). Resets the pin attempts and clears the lock.",
+        responses: {
+            200: jsonResponse("The unlocked reservation", reservationSchema),
+            ...errorResponses(401, 403, 404),
+        },
+    }),
     requireSession,
     requirePermission({ reservation: ["unlock"] }),
     async (c) => {
