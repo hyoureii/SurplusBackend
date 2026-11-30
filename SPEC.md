@@ -672,12 +672,19 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 #### 2.4.8 donation quota
 
 - `GET /me/donation-quota`: verifiedRecipient only, `{ "day", "used", "remaining" }` for the current UTC day
+- Implementation decisions:
+    - The route lives in `src/api/donationquota.ts`. It only reads, so a day with no claim returns `used: 0` and `remaining: DAILY_DONATION_QUOTA` without creating a row. `remaining` never goes below `0`
 
 #### 2.4.9 favorites
 
 - `GET /favorites`: the caller's favourites, items carry the partner's name, image and location for near-me
 - `POST /favorites`: body `{ "partnerId" }`, restores a soft deleted pair, `409` when the target is not a donorPartner
 - `DELETE /favorites/:partnerId`: unmarks the partner
+- Implementation decisions:
+    - Routes live in `src/api/favorites.ts`. `GET /favorites` is paginated per 2.4, newest first, and each item carries `partnerName`, `partnerImage`, `locationLat`, `locationLng` and `locationAddress`. A partner without a live location is left out of the list
+    - `POST` body is strict, `partnerId` non-empty. It returns `201` with the favorite row on both a new mark and a restore, and `409` when `partnerId` is missing, soft deleted or not a donorPartner
+    - `DELETE` returns `200` with the soft-deleted row, and `404` when the pair is not currently marked
+    - Audit actions are `favorite.create` and `favorite.delete` with `resource: "favorite"` and the favorite row's id, which a restore keeps
 
 #### 2.4.10 notifications
 

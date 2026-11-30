@@ -1,5 +1,8 @@
 import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { runBatch } from "@/db/db";
 import type { Database } from "@/db/db";
+import { auditStatement } from "@/db/queries/auditlog";
+import type { AuditEntry } from "@/db/queries/auditlog";
 import type { Paged } from "./pagination";
 import { pageParams, paginate } from "./pagination";
 import { favorite } from "@/db/schemas/favorite";
@@ -59,21 +62,30 @@ export async function listMyFavorites(
 export async function createFavorite(
     db: Database,
     input: { userId: string; partnerId: string; now: Date },
+    audit: AuditEntry,
 ): Promise<Favorite> {
-    const [row] = await db
-        .insert(favorite)
-        .values({
-            id: crypto.randomUUID(),
-            userId: input.userId,
-            partnerId: input.partnerId,
-            createdAt: input.now,
-        })
-        .onConflictDoUpdate({
-            target: [favorite.userId, favorite.partnerId],
-            set: { deletedAt: null, createdAt: input.now },
-        })
-        .returning();
-    return row as Favorite;
+    const [existing] = await db
+        .select({ id: favorite.id })
+        .from(favorite)
+        .where(and(eq(favorite.userId, input.userId), eq(favorite.partnerId, input.partnerId)));
+    const id = existing?.id ?? crypto.randomUUID();
+    const results = await runBatch(db, [
+        db
+            .insert(favorite)
+            .values({
+                id,
+                userId: input.userId,
+                partnerId: input.partnerId,
+                createdAt: input.now,
+            })
+            .onConflictDoUpdate({
+                target: [favorite.userId, favorite.partnerId],
+                set: { deletedAt: null, createdAt: input.now },
+            })
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: id }, input.now),
+    ]);
+    return (results[0] as Favorite[])[0] as Favorite;
 }
 
 export async function deleteMyFavorite(
@@ -81,17 +93,28 @@ export async function deleteMyFavorite(
     userId: string,
     partnerId: string,
     now: Date,
+    audit: AuditEntry,
 ): Promise<Favorite | null> {
-    const [row] = await db
-        .update(favorite)
-        .set({ deletedAt: now })
+    const [existing] = await db
+        .select({ id: favorite.id })
+        .from(favorite)
         .where(
             and(
                 eq(favorite.userId, userId),
                 eq(favorite.partnerId, partnerId),
                 isNull(favorite.deletedAt),
             ),
-        )
-        .returning();
-    return (row as Favorite | undefined) ?? null;
+        );
+    if (!existing) {
+        return null;
+    }
+    const results = await runBatch(db, [
+        db
+            .update(favorite)
+            .set({ deletedAt: now })
+            .where(and(eq(favorite.id, existing.id), isNull(favorite.deletedAt)))
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: existing.id }, now),
+    ]);
+    return (results[0] as Favorite[])[0] ?? null;
 }

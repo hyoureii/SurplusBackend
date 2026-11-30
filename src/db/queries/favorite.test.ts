@@ -1,9 +1,11 @@
+import { eq } from "drizzle-orm";
 import { applyD1Migrations, env } from "cloudflare:test";
 import type { D1Migration } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "@/db/db";
 import type { Database } from "@/db/db";
 import { createFavorite, deleteMyFavorite, listMyFavorites } from "./favorite";
+import { auditlog } from "@/db/schemas/auditlog";
 import { location } from "@/db/schemas/location";
 import { user } from "@/db/schemas/user";
 
@@ -13,6 +15,10 @@ beforeAll(async () => {
 });
 
 const NOW = new Date("2026-06-01T10:00:00Z");
+
+function audit(actorId: string, action: string) {
+    return { actorId, action, resource: "favorite" };
+}
 
 async function seedPartner(db: Database, token: string) {
     const partnerId = crypto.randomUUID();
@@ -51,7 +57,11 @@ describe("favorites", () => {
         });
         const partnerId = await seedPartner(db, "fav-partner");
 
-        const created = await createFavorite(db, { userId, partnerId, now: NOW });
+        const created = await createFavorite(
+            db,
+            { userId, partnerId, now: NOW },
+            audit(userId, "favorite.create"),
+        );
         expect(created.deletedAt).toBeNull();
 
         const listed = await listMyFavorites(db, userId);
@@ -64,14 +74,32 @@ describe("favorites", () => {
             locationLat: -6.1,
         });
 
-        const deleted = await deleteMyFavorite(db, userId, partnerId, NOW);
+        const deleted = await deleteMyFavorite(
+            db,
+            userId,
+            partnerId,
+            NOW,
+            audit(userId, "favorite.delete"),
+        );
         expect(deleted?.deletedAt).toEqual(NOW);
         expect((await listMyFavorites(db, userId)).total).toBe(0);
-        expect(await deleteMyFavorite(db, userId, partnerId, NOW)).toBeNull();
+        expect(
+            await deleteMyFavorite(db, userId, partnerId, NOW, audit(userId, "favorite.delete")),
+        ).toBeNull();
 
-        const restored = await createFavorite(db, { userId, partnerId, now: NOW });
+        const restored = await createFavorite(
+            db,
+            { userId, partnerId, now: NOW },
+            audit(userId, "favorite.create"),
+        );
         expect(restored.id).toBe(created.id);
         expect(restored.deletedAt).toBeNull();
         expect((await listMyFavorites(db, userId)).total).toBe(1);
+        const trail = await db.select().from(auditlog).where(eq(auditlog.actorId, userId));
+        expect(trail.map((row) => [row.action, row.resourceId])).toEqual([
+            ["favorite.create", created.id],
+            ["favorite.delete", created.id],
+            ["favorite.create", created.id],
+        ]);
     });
 });
