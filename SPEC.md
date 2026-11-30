@@ -734,6 +734,7 @@ The Flutter team is the only reader. The docs are an OpenAPI 3.1 document genera
 - Every request body, query and path parameter is validated by the `validator(target, schema, validationHook)` middleware from `hono-openapi`. It runs the same Zod schemas through Standard Schema, and the docs read their request shapes from the same schema, so the documented request and the validated request cannot drift
 - Handlers read `c.req.valid(target)`. No handler calls `safeParse` on request input or reads `c.req.json()` directly, and `invalidBody`, `invalidQuery` and `readJsonBody` leave `src/api/shared.ts` once no route uses them
 - `validationHook` in `src/api/shared.ts` turns a failed result into the existing `400` body. The `error` is `Invalid request body` for `json` and `Invalid query` for `query` and `param`. `details` is `[{ path, message }]`, built from the Standard Schema issues, with each path segment read as the key itself or its `key` field and joined with `.`
+- `validationHook` is generic over the route's `Env` and path, so it is passed directly to `validator()` on any route, including routes with `:param` segments
 - A body that is not valid JSON fails inside Hono before Zod runs, as an `HTTPException` with status `400`. `app.onError` in `src/index.ts` maps any `HTTPException` with status `400` to `{ "error": "Invalid request body" }` with no `details`. Every other error keeps its current handling
 - A request without a JSON `content-type` validates an empty object, so it also returns the `400` above with `details`
 - Request schemas stay in their service file per 0.3.3
@@ -744,7 +745,7 @@ The Flutter team is the only reader. The docs are an OpenAPI 3.1 document genera
 - Every route under `/api/v1` carries `describeRoute({ tags, summary, description?, responses })` as its first handler, before `requireSession`
 - `tags` holds one tag per endpoint group, named after its file in `src/api/`, such as `listings` or `kyc`
 - `summary` is one line. `description` names the permission from 1.2.2 that gates the route and the ownership rule if the route has one
-- `responses` lists every status the handler can return, with the success schema passed through `resolver(schema)` and errors taken from `errorResponses(...)`
+- `responses` lists every status the handler can return, including the `403` of `requirePermission` on routes whose 2.4 entry does not name it, with the success schema passed through `resolver(schema)` and errors taken from `errorResponses(...)`
 - Response schemas are Zod schemas in the service file, next to the request schemas. They describe the JSON the client receives, so timestamps are `z.iso.datetime()` strings and R2 keys are the resolved URL fields. Row-shaped schemas build on the insert schemas the table files already export
 - Response schemas are documentation only. Nothing parses responses against them at runtime or in tests
 - Schemas used by more than one route register as components through `.meta({ ref: "<Name>" })`, so the document shows them once and links to them with `$ref`
@@ -772,7 +773,7 @@ The Flutter team is the only reader. The docs are an OpenAPI 3.1 document genera
 #### 2.5.5 Coverage
 
 - `src/index.test.ts` walks `app.routes` and collects each method and path under `/api/v1`. It fails when any of them has no handler named `describeRoute`, naming the missing routes, so an undocumented route cannot merge
-- The same test fetches `/openapi.json` and checks the document holds one operation per collected route, with Hono's `:param` segments written as `{param}`
+- The same test fetches `/openapi.json` and checks the document holds one operation per collected route, with Hono's `:param` segments written as `{param}`. The check is an exact match both ways, so the document also holds no `/api/v1` operation without a route
 - It also checks that `/openapi.json` and `/docs` return `404` with `ENVIRONMENT` set to `production`, and `200` otherwise
 
 #### 2.5.6 Rollout order
