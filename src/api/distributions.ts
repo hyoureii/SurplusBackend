@@ -1,12 +1,8 @@
 import { Hono } from "hono";
+import { describeRoute, validator } from "hono-openapi";
 import { z } from "zod";
-import {
-    invalidBody,
-    invalidQuery,
-    pageQuerySchema,
-    readJsonBody,
-    serializeRow,
-} from "@/api/shared";
+import { errorResponses, jsonResponse, paginated } from "@/api/openapi";
+import { pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import type { AuditEntry } from "@/db/queries/auditlog";
 import {
@@ -21,6 +17,7 @@ import {
     readDistributionById,
 } from "@/db/queries/distribution";
 import { expireStaleListings, readListingById } from "@/db/queries/listing";
+import { distributionInsertSchema } from "@/db/schemas/distribution";
 import { readUserById } from "@/db/queries/user";
 import { requirePermission } from "@/middleware/permission";
 import { requireSession, type AuthEnv } from "@/middleware/session";
@@ -33,23 +30,44 @@ const createDistributionSchema = z.strictObject({
     qty: z.number().int().min(1).default(1),
 });
 
+const distributionSchema = distributionInsertSchema
+    .omit({ deletedAt: true })
+    .extend({
+        volunteerId: z.string().nullable(),
+        acceptedAt: z.iso.datetime().nullable(),
+        pickedUpAt: z.iso.datetime().nullable(),
+        deliveredAt: z.iso.datetime().nullable(),
+        createdAt: z.iso.datetime(),
+    })
+    .meta({ ref: "Distribution" });
+
+const distributionPageSchema = paginated(distributionSchema);
+
 function distributionAudit(actorId: string, action: string) {
     return { actorId, action, resource: "distribution" } satisfies AuditEntry;
 }
 
 distributionRoutes.post(
     "/distributions",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "Open a distribution from a donation listing",
+        description:
+            "Needs `distribution:create`, which only donorPartner holds. Only the listing's owner may open one. The listing must be a live donation listing with stock, and `recipientId` must be a live verifiedRecipient.",
+        responses: {
+            201: jsonResponse("The opened distribution", distributionSchema),
+            ...errorResponses(400, 401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["create"] }),
+    validator("json", createDistributionSchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = createDistributionSchema.safeParse(await readJsonBody(c));
-        if (!parsed.success) {
-            return c.json(invalidBody(parsed.error), 400);
-        }
+        const body = c.req.valid("json");
         const db = createDb(c.env.DB);
         const now = new Date();
-        await expireStaleListings(db, now, { id: parsed.data.listingId });
-        const target = await readListingById(db, parsed.data.listingId);
+        await expireStaleListings(db, now, { id: body.listingId });
+        const target = await readListingById(db, body.listingId);
         if (!target) {
             return c.json({ error: "Not found" }, 404);
         }
@@ -59,13 +77,13 @@ distributionRoutes.post(
         if (target.channel !== "donation") {
             return c.json({ error: "Listing is not a donation listing" }, 409);
         }
-        const recipient = await readUserById(db, parsed.data.recipientId);
+        const recipient = await readUserById(db, body.recipientId);
         if (recipient?.role !== "verifiedRecipient") {
             return c.json({ error: "Target is not a verified recipient" }, 409);
         }
         const created = await createDistribution(
             db,
-            { ...parsed.data, partnerId: c.var.user.id, now },
+            { ...body, partnerId: c.var.user.id, now },
             distributionAudit(c.var.user.id, "distribution.create"),
         );
         if (!created) {
@@ -77,18 +95,26 @@ distributionRoutes.post(
 
 distributionRoutes.get(
     "/distributions/mine",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "List the volunteer's accepted deliveries",
+        description:
+            "Needs `distribution:list:me`, which only volunteer holds. Returns the distributions the caller is the assigned volunteer of, newest first.",
+        responses: {
+            200: jsonResponse("A page of the volunteer's deliveries", distributionPageSchema),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["list:me"] }),
+    validator("query", pageQuerySchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = pageQuerySchema.safeParse(c.req.query());
-        if (!parsed.success) {
-            return c.json(invalidQuery(parsed.error), 400);
-        }
+        const query = c.req.valid("query");
         const page = await listMyDistributions(
             createDb(c.env.DB),
             c.var.user.id,
-            parsed.data.page,
-            parsed.data.limit,
+            query.page,
+            query.limit,
         );
         return c.json({ ...page, items: page.items.map(serializeRow) });
     },
@@ -96,18 +122,29 @@ distributionRoutes.get(
 
 distributionRoutes.get(
     "/distributions/incoming",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "List the recipient's incoming deliveries",
+        description:
+            "Needs `distribution:list:incoming`, which only verifiedRecipient holds. Returns the distributions addressed to the caller, newest first.",
+        responses: {
+            200: jsonResponse(
+                "A page of the recipient's incoming deliveries",
+                distributionPageSchema,
+            ),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["list:incoming"] }),
+    validator("query", pageQuerySchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = pageQuerySchema.safeParse(c.req.query());
-        if (!parsed.success) {
-            return c.json(invalidQuery(parsed.error), 400);
-        }
+        const query = c.req.valid("query");
         const page = await listIncomingDistributions(
             createDb(c.env.DB),
             c.var.user.id,
-            parsed.data.page,
-            parsed.data.limit,
+            query.page,
+            query.limit,
         );
         return c.json({ ...page, items: page.items.map(serializeRow) });
     },
@@ -115,18 +152,26 @@ distributionRoutes.get(
 
 distributionRoutes.get(
     "/distributions/own",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "List the partner's opened distributions",
+        description:
+            "Needs `distribution:list:own`, which only donorPartner holds. Returns the distributions the caller opened, newest first.",
+        responses: {
+            200: jsonResponse("A page of the partner's distributions", distributionPageSchema),
+            ...errorResponses(400, 401, 403),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["list:own"] }),
+    validator("query", pageQuerySchema, (result, c) => validationHook(result, c)),
     async (c) => {
-        const parsed = pageQuerySchema.safeParse(c.req.query());
-        if (!parsed.success) {
-            return c.json(invalidQuery(parsed.error), 400);
-        }
+        const query = c.req.valid("query");
         const page = await listOwnDistributions(
             createDb(c.env.DB),
             c.var.user.id,
-            parsed.data.page,
-            parsed.data.limit,
+            query.page,
+            query.limit,
         );
         return c.json({ ...page, items: page.items.map(serializeRow) });
     },
@@ -134,6 +179,16 @@ distributionRoutes.get(
 
 distributionRoutes.post(
     "/distributions/:id/accept",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "Accept an open distribution",
+        description:
+            "Needs `distribution:accept`, which only volunteer holds. Any volunteer may take an `open` distribution, which sets `volunteerId` and `acceptedAt`.",
+        responses: {
+            200: jsonResponse("The accepted distribution", distributionSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["accept"] }),
     async (c) => {
@@ -158,6 +213,16 @@ distributionRoutes.post(
 
 distributionRoutes.post(
     "/distributions/:id/pickup",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "Mark a distribution as picked up",
+        description:
+            "Needs `distribution:pickup`, which only volunteer holds. Only the assigned volunteer, from `accepted`, which sets `pickedUpAt`.",
+        responses: {
+            200: jsonResponse("The picked up distribution", distributionSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["pickup"] }),
     async (c) => {
@@ -186,6 +251,16 @@ distributionRoutes.post(
 
 distributionRoutes.post(
     "/distributions/:id/deliver",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "Mark a distribution as delivered",
+        description:
+            "Needs `distribution:deliver`, which only volunteer holds. Only the assigned volunteer, from `pickedup`, which sets `deliveredAt`.",
+        responses: {
+            200: jsonResponse("The delivered distribution", distributionSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["deliver"] }),
     async (c) => {
@@ -214,6 +289,16 @@ distributionRoutes.post(
 
 distributionRoutes.post(
     "/distributions/:id/cancel",
+    describeRoute({
+        tags: ["distributions"],
+        summary: "Cancel a distribution and restore stock",
+        description:
+            "Needs `distribution:cancel`, which only donorPartner holds. Only the owning partner, from `open` or `accepted`, and the held stock returns to the listing.",
+        responses: {
+            200: jsonResponse("The cancelled distribution", distributionSchema),
+            ...errorResponses(401, 403, 404, 409),
+        },
+    }),
     requireSession,
     requirePermission({ distribution: ["cancel"] }),
     async (c) => {
