@@ -22,6 +22,7 @@ Marketplace app for perishables and also for helping distributing them as donati
 - **Oxfmt** will be used as the formatter.
 - **Bun** will be the package manager and script runner.
 - **pdf-lib** will be used for CSR reports generation.
+- **hono-openapi** with `@hono/standard-validator` will validate requests and generate the OpenAPI document from the same Zod schemas, and **Scalar** through `@scalar/hono-api-reference` will render it, per 2.5.
 
 The front end of this app is a **Flutter** mobile app so every communications or data transfers are done via REST, no rpc nor special client side of the packages used here in the backend can be used.
 
@@ -75,6 +76,7 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is required and builds the HTTPS success and cancel return URLs the webview navigates back through
 - The return URLs are `<PAYMENT_RETURN_URL_BASE>/success?reservationId=<id>` and `<PAYMENT_RETURN_URL_BASE>/cancel?reservationId=<id>`. They are a plain browser redirect Xendit's checkout page performs when the session finishes or the customer backs out, they carry no payment status, and nothing is served at them. The app watches the webview's navigation, intercepts any URL under the base, closes the webview and polls per 2.4.3. The `reservationId` query parameter tells the app which order the redirect belongs to
 - Without `STORAGE_PUBLIC_BASE_URL`, `STORAGE` keys resolve to `null` URLs in responses
+- `ENVIRONMENT` is required, `z.enum(["development", "staging", "production"])`. It names the deployment the worker runs in. It is a plain var, never a secret. The top-level `vars` of wrangler.jsonc set it to `development`, which local dev and the tests both read, and the 3.1 env blocks set `staging` and `production`. Today it only decides whether the API docs of 2.5 are served
 
 ### 0.3 Code Smells
 
@@ -722,6 +724,66 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - Items are the row with ISO timestamps and `metadata` parsed back from its stored JSON text, `null` when absent
     - The route only reads, so it writes no audit row
 
+### 2.5 API Documentation
+
+The Flutter team is the only reader. The docs are an OpenAPI 3.1 document generated from the running app and rendered with Scalar. No client code is generated from it.
+
+#### 2.5.1 Request validation
+
+- Every request body, query and path parameter is validated by the `validator(target, schema, validationHook)` middleware from `hono-openapi`. It runs the same Zod schemas through Standard Schema, and the docs read their request shapes from the same schema, so the documented request and the validated request cannot drift
+- Handlers read `c.req.valid(target)`. No handler calls `safeParse` on request input or reads `c.req.json()` directly, and `invalidBody`, `invalidQuery` and `readJsonBody` leave `src/api/shared.ts` once no route uses them
+- `validationHook` in `src/api/shared.ts` turns a failed result into the existing `400` body. The `error` is `Invalid request body` for `json` and `Invalid query` for `query` and `param`. `details` is `[{ path, message }]`, built from the Standard Schema issues, with each path segment read as the key itself or its `key` field and joined with `.`
+- A body that is not valid JSON fails inside Hono before Zod runs, as an `HTTPException` with status `400`. `app.onError` in `src/index.ts` maps any `HTTPException` with status `400` to `{ "error": "Invalid request body" }` with no `details`. Every other error keeps its current handling
+- A request without a JSON `content-type` validates an empty object, so it also returns the `400` above with `details`
+- Request schemas stay in their service file per 0.3.3
+- `POST /payments/webhook` checks `x-callback-token` in a middleware placed before its body validator, so a bad token returns `403` before the body is read, per 2.4.3. The handler reads the raw body for `rawPayload` from `c.req.json()`, which Hono caches after the validator has parsed it
+
+#### 2.5.2 Route descriptions
+
+- Every route under `/api/v1` carries `describeRoute({ tags, summary, description?, responses })` as its first handler, before `requireSession`
+- `tags` holds one tag per endpoint group, named after its file in `src/api/`, such as `listings` or `kyc`
+- `summary` is one line. `description` names the permission from 1.2.2 that gates the route and the ownership rule if the route has one
+- `responses` lists every status the handler can return, with the success schema passed through `resolver(schema)` and errors taken from `errorResponses(...)`
+- Response schemas are Zod schemas in the service file, next to the request schemas. They describe the JSON the client receives, so timestamps are `z.iso.datetime()` strings and R2 keys are the resolved URL fields. Row-shaped schemas build on the insert schemas the table files already export
+- Response schemas are documentation only. Nothing parses responses against them at runtime or in tests
+- Schemas used by more than one route register as components through `.meta({ ref: "<Name>" })`, so the document shows them once and links to them with `$ref`
+- `POST /auth/google` and `POST /payments/webhook` set `security: []`, since they take no Bearer token. The webhook documents the `x-callback-token` header as a parameter
+- `GET /csr/report/export` documents its `200` as `application/pdf` with a `{ type: "string", format: "binary" }` schema
+- `POST /listings/images/presign` and `POST /kyc/documents/presign` describe the upload in two steps. The client gets `uploadUrl` from the route, then sends a `PUT` with the file straight to R2 at that URL. The KYC route also names `POST /kyc/:id/documents` as the step that registers the upload
+
+#### 2.5.3 Shared documentation pieces
+
+`src/api/openapi.ts` holds what every route description reuses:
+
+- `errorResponseSchema`, the `{ error, details? }` body of 2.4, registered as the `ErrorResponse` component
+- `errorResponses(...statuses)`, returning a `responses` entry per status code with a fixed description, `400` validation, `401` no valid session, `403` insufficient permission or ownership, `404` not found, `409` state conflict, `423` pin locked and `502` payment gateway rejected the session, each with the `ErrorResponse` schema
+- `paginated(itemSchema)`, building `{ items, total, page, limit }` around an item schema
+- `documentation`, the object passed to `openAPIRouteHandler`. `info` is `{ title: "SurplusShare API", version: "1" }`, the one security scheme is `bearerAuth` of type `http` with scheme `bearer`, and the document-level `security` is `[{ bearerAuth: [] }]`, so a route is Bearer-protected unless it opts out. It lists no `servers`, so the document and its try-it requests target the origin that serves them
+- The generator's built-in validation response is replaced through `defaultValidationErrorResponse`, so every route with a validator also documents `400` with the `ErrorResponse` schema
+
+#### 2.5.4 Serving
+
+- `GET /openapi.json` serves the document from `openAPIRouteHandler(app, { documentation, defaultValidationErrorResponse })`, built over the whole app in `src/index.ts`
+- `GET /docs` serves Scalar with `Scalar({ url: "/openapi.json" })`
+- Both routes sit at the root, outside `/api/v1`, since they belong to no API version and the WAF rule of 3.2 does not match them. Neither carries `describeRoute`, so neither appears in the document
+- Both routes need no session. A middleware on both reads `parseEnv(c.env).ENVIRONMENT` and returns `404 { "error": "Not found" }` when it is `production`. Local dev and staging serve the docs
+
+#### 2.5.5 Coverage
+
+- `src/index.test.ts` walks `app.routes` and collects each method and path under `/api/v1`. It fails when any of them has no handler named `describeRoute`, naming the missing routes, so an undocumented route cannot merge
+- The same test fetches `/openapi.json` and checks the document holds one operation per collected route, with Hono's `:param` segments written as `{param}`
+- It also checks that `/openapi.json` and `/docs` return `404` with `ENVIRONMENT` set to `production`, and `200` otherwise
+
+#### 2.5.6 Rollout order
+
+Each step ends with the AGENTS.md gate green:
+
+1. `ENVIRONMENT` lands on its own per 0.2.3, in `src/lib/env.ts` and the top-level `vars` of wrangler.jsonc, then `bun run cf-typegen`
+2. The dependencies, `validationHook`, `app.onError`, `src/api/openapi.ts`, the two docs routes and the 2.5.4 serving test
+3. One commit per file in `src/api/`, starting with `auth.ts`. Each commit moves the file's routes to `validator()`, adds `describeRoute` and the response schemas, and keeps the file's existing tests passing unchanged. The one exception is a test that sends an empty or malformed body with a JSON `content-type` and expects `details`. Per 2.5.1 that body now carries no `details`, so the test asserts only the `error`
+4. `invalidBody`, `invalidQuery` and `readJsonBody` are deleted from `src/api/shared.ts` once nothing imports them
+5. The 2.5.5 coverage test, which passes only once every route is documented
+
 ## 3. Deployment
 
 The backend ships as one Cloudflare Worker per environment. There are two environments, staging and production, deployed by GitHub Actions. Local development through `wrangler dev` with local D1 and `.env` stays as defined in 0.2 and is out of scope here.
@@ -762,6 +824,7 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 
 - Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
 - Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and the required `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS, plus `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` per 0.2.3 matching that env's buckets of 3.1. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
+- `ENVIRONMENT` per 0.2.3 is a var in every env block, `staging` and `production` matching the env name
 - Both environments run Xendit development mode keys today. At launch, the production values of `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN` swap to the live mode values of the same account once it is verified, no code change
 
 ### 3.5 External registrations
