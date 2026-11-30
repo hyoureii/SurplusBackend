@@ -609,6 +609,8 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 
 - `GET /receipts`: the caller's own receipts (`read:me`)
 - `GET /receipts/partner`: receipts for the partner's listings (`read:partner`)
+- Implementation decisions:
+    - Routes live in `src/api/receipts.ts`. Both are paginated per 2.4 and ordered by `issuedAt`, newest first. Items are the receipt row with ISO timestamps. An invalid `page` or `limit` returns `400`
 
 #### 2.4.5 locations
 
