@@ -17,6 +17,7 @@ export type CreateDistributionInput = {
     listingId: string;
     partnerId: string;
     recipientId: string;
+    qty: number;
     now: Date;
 };
 
@@ -56,7 +57,7 @@ export async function createDistribution(
     const distributionId = crypto.randomUUID();
     try {
         const results = await runBatch(db, [
-            holdListingStockStrict(db, input.listingId, 1, input.now),
+            holdListingStockStrict(db, input.listingId, input.qty, input.now),
             db
                 .insert(distribution)
                 .values({
@@ -64,6 +65,7 @@ export async function createDistribution(
                     listingId: input.listingId,
                     partnerId: target.ownerId,
                     recipientId: input.recipientId,
+                    qty: input.qty,
                     status: "open",
                     createdAt: input.now,
                 })
@@ -231,7 +233,7 @@ export async function cancelDistribution(
             ),
     );
     const statements: BatchItem<"sqlite">[] = [
-        restoreListingStockStatement(db, target.listingId, 1, now, cancellableGuard),
+        restoreListingStockStatement(db, target.listingId, target.qty, now, cancellableGuard),
         db
             .update(distribution)
             .set({ status: "cancelled" })

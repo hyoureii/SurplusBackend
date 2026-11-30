@@ -89,16 +89,29 @@ describe("distributions", () => {
             listingId,
             partnerId,
             recipientId,
+            qty: 2,
             now: NOW,
         });
         expect(created?.status).toBe("open");
-        expect(await listingQty(db, listingId)).toBe(2);
+        expect(created?.qty).toBe(2);
+        expect(await listingQty(db, listingId)).toBe(1);
+        expect(
+            await createDistribution(db, {
+                listingId,
+                partnerId,
+                recipientId,
+                qty: 2,
+                now: NOW,
+            }),
+        ).toBeNull();
+        expect(await listingQty(db, listingId)).toBe(1);
 
         expect(
             await createDistribution(db, {
                 listingId,
                 partnerId,
                 recipientId: outsiderId,
+                qty: 1,
                 now: NOW,
             }),
         ).toBeNull();
@@ -107,6 +120,7 @@ describe("distributions", () => {
                 listingId: "missing",
                 partnerId,
                 recipientId,
+                qty: 1,
                 now: NOW,
             }),
         ).toBeNull();
@@ -120,6 +134,7 @@ describe("distributions", () => {
             listingId,
             partnerId,
             recipientId,
+            qty: 1,
             now: NOW,
         });
         if (!created) {
@@ -153,6 +168,7 @@ describe("distributions", () => {
             listingId,
             partnerId,
             recipientId,
+            qty: 2,
             now: NOW,
         });
         if (!open) {
@@ -168,6 +184,7 @@ describe("distributions", () => {
             listingId,
             partnerId,
             recipientId,
+            qty: 1,
             now: NOW,
         });
         if (!accepted) {
@@ -190,6 +207,7 @@ describe("distributions", () => {
             listingId,
             partnerId,
             recipientId,
+            qty: 1,
             now: NOW,
         });
         if (!created) {

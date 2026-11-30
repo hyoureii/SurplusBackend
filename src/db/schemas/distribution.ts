@@ -25,6 +25,7 @@ export const distribution = sqliteTable(
             .notNull()
             .references(() => user.id),
         volunteerId: text("volunteer_id").references(() => user.id),
+        qty: integer("qty").notNull().default(1),
         status: text("status").notNull().default("open"),
         acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
         pickedUpAt: integer("picked_up_at", { mode: "timestamp_ms" }),
@@ -46,6 +47,7 @@ export const distributionInsertSchema = z.object({
     partnerId: z.string(),
     recipientId: z.string(),
     volunteerId: z.string().nullish(),
+    qty: z.number().int().min(1).default(1),
     status: distributionStatus.default("open"),
     acceptedAt: z.date().nullish(),
     pickedUpAt: z.date().nullish(),
