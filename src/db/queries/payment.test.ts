@@ -8,7 +8,6 @@ import {
     completePaymentSession,
     expirePaymentSession,
     readPaymentByReservation,
-    storePaymentWebhookPayload,
     upsertPaymentSession,
 } from "./payment";
 import { readPinByReservationId } from "./pin";
@@ -235,23 +234,5 @@ describe("payments", () => {
         const [again] = await db.select().from(listing).where(eq(listing.id, listingId));
         expect(again?.remainingQty).toBe(7);
         expect(await auditActions(db, reservationId)).toEqual(["payment.create", "payment.expire"]);
-    });
-
-    it("stores webhook payloads", async () => {
-        const db = createDb(env.DB);
-        const { reservationId, consumerId } = await seedReservation(db);
-        await upsertPaymentSession(
-            db,
-            {
-                reservationId,
-                xenditSessionId: `session-${crypto.randomUUID()}`,
-                grossAmount: 20000,
-                now: NOW,
-            },
-            audit(consumerId, "payment.create"),
-        );
-        expect((await storePaymentWebhookPayload(db, reservationId, "{}", NOW))?.rawPayload).toBe(
-            "{}",
-        );
     });
 });

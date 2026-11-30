@@ -9,10 +9,6 @@ import { pin } from "@/db/schemas/pin";
 import { reservation } from "@/db/schemas/reservation";
 
 export type Payment = typeof payment.$inferSelect;
-export type PaymentStatus = (typeof paymentStatusValues)[number];
-
-const paymentStatusValues = ["pending", "completed", "expired", "canceled"] as const;
-
 export async function readPaymentByReservation(
     db: Database,
     reservationId: string,
@@ -169,18 +165,4 @@ export async function expirePaymentSession(
         auditStatement(db, { ...audit, resourceId: input.reservationId }, input.now),
     ]);
     return (results[results.length - 2] as Payment[])[0] ?? null;
-}
-
-export async function storePaymentWebhookPayload(
-    db: Database,
-    reservationId: string,
-    rawPayload: string,
-    now: Date,
-): Promise<Payment | null> {
-    const [row] = await db
-        .update(payment)
-        .set({ rawPayload, updatedAt: now })
-        .where(and(eq(payment.reservationId, reservationId), isNull(payment.deletedAt)))
-        .returning();
-    return (row as Payment | undefined) ?? null;
 }
