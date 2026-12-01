@@ -17,6 +17,15 @@ export const envSchema = z.object({
     XENDIT_SECRET_KEY: z.string().min(1),
     XENDIT_WEBHOOK_TOKEN: z.string().min(1),
     PAYMENT_RETURN_URL_BASE: httpsUrl,
+    FCM_PROJECT_ID: z.string().min(1),
+    FCM_CLIENT_EMAIL: z.email(),
+    FCM_PRIVATE_KEY: z
+        .string()
+        .refine(
+            (value) =>
+                value.trim().startsWith("-----BEGIN PRIVATE KEY-----") &&
+                value.trim().endsWith("-----END PRIVATE KEY-----"),
+        ),
     ENVIRONMENT: z.enum(["development", "staging", "production"]),
 });
 
@@ -39,6 +48,9 @@ export function parseEnv(bindings: CloudflareBindings): Env {
         XENDIT_SECRET_KEY: vars.XENDIT_SECRET_KEY,
         XENDIT_WEBHOOK_TOKEN: vars.XENDIT_WEBHOOK_TOKEN,
         PAYMENT_RETURN_URL_BASE: vars.PAYMENT_RETURN_URL_BASE,
+        FCM_PROJECT_ID: vars.FCM_PROJECT_ID,
+        FCM_CLIENT_EMAIL: vars.FCM_CLIENT_EMAIL,
+        FCM_PRIVATE_KEY: vars.FCM_PRIVATE_KEY,
         ENVIRONMENT: vars.ENVIRONMENT,
     });
 }

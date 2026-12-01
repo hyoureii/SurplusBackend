@@ -25,7 +25,10 @@ export default defineConfig({
                     STORAGE_PUBLIC_BASE_URL: "https://storage.example.com",
                     XENDIT_SECRET_KEY: "xnd_development_test",
                     XENDIT_WEBHOOK_TOKEN: "test-webhook-token",
-                    PAYMENT_RETURN_URL_BASE: "https://app.example.com/payments"
+                    PAYMENT_RETURN_URL_BASE: "https://app.example.com/payments",
+                    FCM_PROJECT_ID: "test-project",
+                    FCM_CLIENT_EMAIL: "push@test-project.iam.gserviceaccount.com",
+                    FCM_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"
                 }
             }
         }))
