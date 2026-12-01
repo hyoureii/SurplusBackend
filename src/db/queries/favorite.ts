@@ -59,6 +59,15 @@ export async function listMyFavorites(
     return paginate<FavoriteListItem>(db, params, itemsQuery, countQuery);
 }
 
+export async function listPartnerFavoriters(db: Database, partnerId: string): Promise<string[]> {
+    const rows = await db
+        .selectDistinct({ userId: favorite.userId })
+        .from(favorite)
+        .innerJoin(user, and(eq(favorite.userId, user.id), isNull(user.deletedAt)))
+        .where(and(eq(favorite.partnerId, partnerId), isNull(favorite.deletedAt)));
+    return rows.map((row) => row.userId);
+}
+
 export async function createFavorite(
     db: Database,
     input: { userId: string; partnerId: string; now: Date },

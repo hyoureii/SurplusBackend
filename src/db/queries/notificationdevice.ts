@@ -67,6 +67,17 @@ export async function registerNotificationDevice(
     return (results[0] as NotificationDevice[])[0] as NotificationDevice;
 }
 
+export async function softDeleteNotificationDeviceByToken(
+    db: Database,
+    token: string,
+    now: Date,
+): Promise<void> {
+    await db
+        .update(notificationdevice)
+        .set({ deletedAt: now })
+        .where(and(eq(notificationdevice.token, token), isNull(notificationdevice.deletedAt)));
+}
+
 export async function unregisterNotificationDevice(
     db: Database,
     userId: string,
