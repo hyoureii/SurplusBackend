@@ -93,7 +93,23 @@ export async function completePaymentSession(
                 rawPayload: input.rawPayload,
                 updatedAt: input.now,
             })
-            .where(pendingSessionCondition(input.reservationId, input.xenditSessionId))
+            .where(
+                and(
+                    pendingSessionCondition(input.reservationId, input.xenditSessionId),
+                    exists(
+                        db
+                            .select({ one: sql`1` })
+                            .from(reservation)
+                            .where(
+                                and(
+                                    eq(reservation.id, input.reservationId),
+                                    eq(reservation.status, "pending"),
+                                    isNull(reservation.deletedAt),
+                                ),
+                            ),
+                    ),
+                ),
+            )
             .returning(),
         auditStatement(db, { ...audit, resourceId: input.reservationId }, input.now),
         db

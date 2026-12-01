@@ -350,13 +350,11 @@ listingRoutes.post(
             values,
             listingAudit(body.channel, "listing.create", c.var.user.id),
         );
-        const favouriters = await listPartnerFavoriters(db, created.partnerId);
-        if (favouriters.length > 0) {
-            await notifyUsers(db, c.executionCtx, env, favouriters, {
-                type: "listing.created",
-                listingId: created.id,
-            });
-        }
+        const favouriters = () => listPartnerFavoriters(db, created.partnerId);
+        await notifyUsers(db, c.executionCtx, env, favouriters, {
+            type: "listing.created",
+            listingId: created.id,
+        });
         return c.json(listingBody(env, created), 201);
     },
 );

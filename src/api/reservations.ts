@@ -21,6 +21,7 @@ import {
     unlockReservationPin,
 } from "@/db/queries/reservation";
 import type { Reservation, ReservationListItem } from "@/db/queries/reservation";
+import { listingChannel } from "@/db/schemas/listing";
 import { reservationInsertSchema, reservationStatus } from "@/db/schemas/reservation";
 import { parseEnv, type Env } from "@/lib/env";
 import { generatePin, hashPin } from "@/lib/pin";
@@ -135,6 +136,7 @@ reservationRoutes.post(
                 type: "reservation.created",
                 reservationId: created.id,
                 listingId: target.id,
+                channel: listingChannel.parse(target.channel),
             });
             return c.json(reservationBody(created), 201);
         }
@@ -151,6 +153,7 @@ reservationRoutes.post(
             type: "reservation.created",
             reservationId: created.id,
             listingId: target.id,
+            channel: listingChannel.parse(target.channel),
         });
         return c.json({ ...reservationBody(created), pin }, 201);
     },

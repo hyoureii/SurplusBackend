@@ -9,7 +9,12 @@ import type { Env } from "@/lib/env";
 
 export type PushEvent =
     | { type: "payment.confirmed"; reservationId: string }
-    | { type: "reservation.created"; reservationId: string; listingId: string }
+    | {
+          type: "reservation.created";
+          reservationId: string;
+          listingId: string;
+          channel: "discount" | "donation";
+      }
     | { type: "reservation.cancelled"; reservationId: string }
     | { type: "reservation.completed"; reservationId: string }
     | { type: "distribution.created"; distributionId: string }
@@ -39,11 +44,11 @@ const eventCopy: Record<PushEvent["type"], { title: string; body: string }> = {
     },
     "reservation.created": {
         title: "New order",
-        body: "Someone placed an order on one of your listings.",
+        body: "A new order was placed on one of your listings.",
     },
     "reservation.cancelled": {
         title: "Reservation cancelled",
-        body: "Your reservation was cancelled.",
+        body: "A reservation was cancelled.",
     },
     "reservation.completed": {
         title: "Order completed",
@@ -88,6 +93,14 @@ const fcmErrorSchema = z.object({
     error: z.object({
         status: z.string(),
         message: z.string().optional(),
+        details: z
+            .array(
+                z.object({
+                    "@type": z.string().optional(),
+                    errorCode: z.string().optional(),
+                }),
+            )
+            .optional(),
     }),
 });
 
@@ -177,8 +190,15 @@ async function accessToken(env: Env): Promise<string> {
     return cachedToken.token;
 }
 
-function mapsToUnregistered(status: string, message: string | undefined): boolean {
-    if (status === "UNREGISTERED") {
+function mapsToUnregistered(
+    status: string,
+    message: string | undefined,
+    details: { errorCode?: string }[] | undefined,
+): boolean {
+    if (details?.some((detail) => detail.errorCode === "UNREGISTERED")) {
+        return true;
+    }
+    if (status === "UNREGISTERED" || status === "NOT_FOUND") {
         return true;
     }
     return status === "INVALID_ARGUMENT" && (message ?? "").toLowerCase().includes("token");
@@ -207,7 +227,13 @@ export async function sendPush(env: Env, token: string, message: PushMessage): P
     if (!parsed.success) {
         return "failed";
     }
-    if (mapsToUnregistered(parsed.data.error.status, parsed.data.error.message)) {
+    if (
+        mapsToUnregistered(
+            parsed.data.error.status,
+            parsed.data.error.message,
+            parsed.data.error.details,
+        )
+    ) {
         return "unregistered";
     }
     return "failed";
@@ -240,6 +266,13 @@ function eventData(event: PushEvent): Record<string, string> {
 
 type WaitUntilContext = { waitUntil(promise: Promise<unknown>): void };
 
+function messageFor(event: PushEvent): { title: string; body: string } {
+    if (event.type === "reservation.created" && event.channel === "donation") {
+        return { title: "Donation claimed", body: "A donation from your listing was claimed." };
+    }
+    return eventCopy[event.type];
+}
+
 export async function notifyUser(
     db: Database,
     ctx: WaitUntilContext,
@@ -250,21 +283,26 @@ export async function notifyUser(
     await notifyUsers(db, ctx, env, [userId], event);
 }
 
+type PushAudience = readonly string[] | (() => Promise<string[]>);
+
 export async function notifyUsers(
     db: Database,
     ctx: WaitUntilContext,
     env: Env,
-    userIds: string[],
+    userIds: PushAudience,
     event: PushEvent,
 ): Promise<void> {
-    const message = { ...eventCopy[event.type], data: eventData(event) };
-    const targets = new Set(userIds);
-    if (targets.size === 0) {
-        return;
-    }
+    const message = { ...messageFor(event), data: eventData(event) };
     ctx.waitUntil(
         (async () => {
-            for (const userId of targets) {
+            let audience: readonly string[];
+            try {
+                audience = typeof userIds === "function" ? await userIds() : userIds;
+            } catch (error) {
+                console.error(`push ${event.type} audience failed`, error);
+                return;
+            }
+            for (const userId of new Set(audience)) {
                 try {
                     const preference = await readMyNotificationPreference(db, userId);
                     if (preference && !preference.enabled) {
