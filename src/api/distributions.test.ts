@@ -248,7 +248,7 @@ describe("distribution transitions", () => {
             "recipient-device",
         ]);
         expect(sends[0]).toMatchObject({
-            title: "Delivery accepted",
+            title: "Distribusi Diterima",
             data: { type: "distribution.accepted", distributionId: opened.id },
         });
 

@@ -227,7 +227,7 @@ describe("POST /listings", () => {
         await vi.waitFor(() => expect(sends).toHaveLength(1));
         expect(sends[0]).toMatchObject({
             token: `device-${fan.userId}`,
-            title: "New from a favourite",
+            title: "Baru Dari Favorit Anda",
             data: { type: "listing.created", listingId: json.id },
         });
     });

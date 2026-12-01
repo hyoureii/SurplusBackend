@@ -39,48 +39,48 @@ const TOKEN_MARGIN_MS = 5 * 60 * 1000;
 
 const eventCopy: Record<PushEvent["type"], { title: string; body: string }> = {
     "payment.confirmed": {
-        title: "Payment confirmed",
-        body: "Your order is confirmed. Open the order to show your pickup pin.",
+        title: "Pembayaran Terkonfirmasi",
+        body: "Pesanan anda telah dikonfirmasi. Cek detail untuk menampilkan pin pengambilan.",
     },
     "reservation.created": {
-        title: "New order",
-        body: "A new order was placed on one of your listings.",
+        title: "Reservasi Baru",
+        body: "Reservasi baru telah dibuat pada produk anda.",
     },
     "reservation.cancelled": {
-        title: "Reservation cancelled",
-        body: "A reservation was cancelled.",
+        title: "Reservasi Dibatalkan",
+        body: "Reservasi telah dibatalkan.",
     },
     "reservation.completed": {
-        title: "Order completed",
-        body: "Pickup pin validated. Enjoy your food.",
+        title: "Pesanan Selesai",
+        body: "Selamat menikmati makanan anda.",
     },
     "distribution.created": {
-        title: "New delivery",
-        body: "A donation delivery was arranged for you.",
+        title: "Distribusi Baru",
+        body: "Pengantaran donasi telah dibuat untuk anda.",
     },
     "distribution.accepted": {
-        title: "Delivery accepted",
-        body: "A volunteer accepted the delivery.",
+        title: "Distribusi Diterima",
+        body: "Relawan telah menerima pengantaran donasi.",
     },
     "distribution.pickedup": {
-        title: "Food picked up",
-        body: "The volunteer picked up the donation.",
+        title: "Makanan Diambil",
+        body: "Relawan telah mengambil makanan untuk diantar.",
     },
     "distribution.delivered": {
-        title: "Delivery completed",
-        body: "The donation was delivered. Thank you for sharing.",
+        title: "Distribusi Selesai",
+        body: "Donasi telah diantarkan. Terimakasih telah berbagi.",
     },
     "kyc.approved": {
-        title: "Verification approved",
-        body: "Your verification was approved.",
+        title: "Verifikasi Disetujui",
+        body: "Verifikasi KYC anda telah disetujui.",
     },
     "kyc.rejected": {
-        title: "Verification rejected",
-        body: "Your verification was rejected. Check the app for the reason.",
+        title: "Verifikasi Ditolak",
+        body: "Verifikasi KYC anda ditolak.",
     },
     "listing.created": {
-        title: "New from a favourite",
-        body: "A partner you favourited just posted a new listing.",
+        title: "Baru Dari Favorit Anda",
+        body: "Mitra favorit anda menambahkan produk baru",
     },
 };
 

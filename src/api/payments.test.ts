@@ -359,7 +359,7 @@ describe("POST /payments/webhook", () => {
         await vi.waitFor(() => expect(pushes).toHaveLength(1));
         expect(pushes[0]?.message).toMatchObject({
             token: "buyer-device",
-            notification: { title: "Payment confirmed" },
+            notification: { title: "Pembayaran Terkonfirmasi" },
             data: { type: "payment.confirmed", reservationId: order.id },
         });
 

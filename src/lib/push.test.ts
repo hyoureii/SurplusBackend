@@ -262,8 +262,8 @@ describe("notifyUser", () => {
         expect(sendCalls).toHaveLength(2);
         const body = JSON.parse(String(sendCalls[0]?.init?.body));
         expect(body.message.notification).toEqual({
-            title: "New from a favourite",
-            body: "A partner you favourited just posted a new listing.",
+            title: "Baru Dari Favorit Anda",
+            body: "Mitra favorit anda menambahkan produk baru",
         });
         expect(body.message.data).toEqual({ type: "listing.created", listingId: "listing-1" });
     });

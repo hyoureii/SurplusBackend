@@ -312,7 +312,7 @@ describe("POST /kyc/:id/approve", () => {
         await vi.waitFor(() => expect(sends).toHaveLength(1));
         expect(sends[0]).toMatchObject({
             token: "applicant-device",
-            title: "Verification approved",
+            title: "Verifikasi Disetujui",
             data: { type: "kyc.approved", kycId: application.id },
         });
 
@@ -330,7 +330,7 @@ describe("POST /kyc/:id/approve", () => {
         await vi.waitFor(() => expect(sends).toHaveLength(2));
         expect(sends[1]).toMatchObject({
             token: "other-device",
-            title: "Verification rejected",
+            title: "Verifikasi Ditolak",
             data: { type: "kyc.rejected", kycId: rejected.id },
         });
     });
