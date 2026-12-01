@@ -1,6 +1,27 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+async function testFcmPrivateKey(): Promise<string> {
+    const keys = (await crypto.subtle.generateKey(
+        {
+            name: "RSASSA-PKCS1-v1_5",
+            modulusLength: 2048,
+            publicExponent: new Uint8Array([1, 0, 1]),
+            hash: "SHA-256"
+        },
+        true,
+        ["sign", "verify"]
+    )) as CryptoKeyPair;
+    const pkcs8 = new Uint8Array(
+        (await crypto.subtle.exportKey("pkcs8", keys.privateKey)) as ArrayBuffer
+    );
+    const lines =
+        Buffer.from(pkcs8)
+            .toString("base64")
+            .match(/.{1,64}/g) ?? [];
+    return `-----BEGIN PRIVATE KEY-----\n${lines.join("\n")}\n-----END PRIVATE KEY-----`;
+}
+
 export default defineConfig({
     plugins: [
         cloudflareTest(async () => ({
@@ -28,7 +49,7 @@ export default defineConfig({
                     PAYMENT_RETURN_URL_BASE: "https://app.example.com/payments",
                     FCM_PROJECT_ID: "test-project",
                     FCM_CLIENT_EMAIL: "push@test-project.iam.gserviceaccount.com",
-                    FCM_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"
+                    FCM_PRIVATE_KEY: await testFcmPrivateKey()
                 }
             }
         }))

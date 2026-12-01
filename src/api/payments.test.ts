@@ -1,8 +1,12 @@
+import { env } from "cloudflare:test";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { readPaymentByReservation } from "@/db/queries/payment";
 import { readPinByReservationId } from "@/db/queries/pin";
+import { notificationdevice } from "@/db/schemas/notificationdevice";
 import { reservation } from "@/db/schemas/reservation";
+import { parseEnv } from "@/lib/env";
+import { FCM_TOKEN_URL, fcmSendUrl } from "@/lib/push";
 import { XENDIT_SESSIONS_URL } from "@/lib/xendit";
 import {
     applyMigrations,
@@ -289,6 +293,65 @@ describe("POST /payments/webhook", () => {
             headers: { "x-callback-token": "test-webhook-token", "content-type": "text/plain" },
         });
         expect(response.status).toBe(400);
+    });
+
+    it("pushes a confirmation to the consumer and drops an unregistered device", async () => {
+        const { buyer, order } = await seedPendingOrder();
+        const sessionId = `ps-${crypto.randomUUID()}`;
+        const parsed = parseEnv(env);
+        const pushes: Record<string, unknown>[] = [];
+        vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (url === XENDIT_SESSIONS_URL) {
+                return Response.json({
+                    payment_session_id: sessionId,
+                    payment_link_url: `https://xen.to/${sessionId}`,
+                    expires_at: "2026-12-01T10:30:00Z",
+                });
+            }
+            if (url === FCM_TOKEN_URL) {
+                return Response.json({ access_token: "access-token", expires_in: 3600 });
+            }
+            if (url === fcmSendUrl(parsed)) {
+                pushes.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+                return Response.json(
+                    {
+                        error: {
+                            status: "UNREGISTERED",
+                            message: "Requested entity was not found.",
+                        },
+                    },
+                    { status: 404 },
+                );
+            }
+            return realFetch(input, init);
+        });
+        await testDb().insert(notificationdevice).values({
+            id: crypto.randomUUID(),
+            userId: buyer.userId,
+            token: "buyer-device",
+            platform: "android",
+            createdAt: new Date(),
+        });
+
+        await pay(buyer.token, order.id);
+        expect((await webhook(completedEvent(sessionId, order))).status).toBe(200);
+
+        await vi.waitFor(() => expect(pushes).toHaveLength(1));
+        expect(pushes[0]).toMatchObject({
+            message: {
+                token: "buyer-device",
+                notification: { title: "Payment confirmed" },
+                data: { type: "payment.confirmed", reservationId: order.id },
+            },
+        });
+        await vi.waitFor(async () => {
+            const [row] = await testDb()
+                .select()
+                .from(notificationdevice)
+                .where(eq(notificationdevice.token, "buyer-device"));
+            expect(row?.deletedAt).toBeInstanceOf(Date);
+        });
     });
 
     it("acknowledges an unknown reference with 200", async () => {
