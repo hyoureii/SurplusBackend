@@ -22,6 +22,7 @@ Marketplace app for perishables and also for helping distributing them as donati
 - **Oxfmt** will be used as the formatter.
 - **Bun** will be the package manager and script runner.
 - **pdf-lib** will be used for CSR reports generation.
+- **Firebase Cloud Messaging (FCM)** will deliver push notifications, called through its HTTP v1 REST API with plain `fetch` and no SDK, per 2.6.
 - **hono-openapi** with `@hono/standard-validator` will validate requests and generate the OpenAPI document from the same Zod schemas, and **Scalar** through `@scalar/hono-api-reference` will render it, per 2.5.
 
 The front end of this app is a **Flutter** mobile app so every communications or data transfers are done via REST, no rpc nor special client side of the packages used here in the backend can be used.
@@ -82,6 +83,7 @@ All the unit test files are gonna have `.test.ts` suffix and placed in the same 
 - `XENDIT_SECRET_KEY` authenticates Xendit Payments API calls as the Basic auth username. `XENDIT_WEBHOOK_TOKEN` is the callback token from the Xendit dashboard, verified against the `x-callback-token` header of every webhook. `PAYMENT_RETURN_URL_BASE` is required and builds the HTTPS success and cancel return URLs the webview navigates back through
 - The return URLs are `<PAYMENT_RETURN_URL_BASE>/success?reservationId=<id>` and `<PAYMENT_RETURN_URL_BASE>/cancel?reservationId=<id>`. They are a plain browser redirect Xendit's checkout page performs when the session finishes or the customer backs out, they carry no payment status, and nothing is served at them. The app watches the webview's navigation, intercepts any URL under the base, closes the webview and polls per 2.4.3. The `reservationId` query parameter tells the app which order the redirect belongs to
 - Without `STORAGE_PUBLIC_BASE_URL`, `STORAGE` keys resolve to `null` URLs in responses
+- `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY` are required and carry the three fields of the environment's Firebase service account key per 3.5. `parseEnv` validates `FCM_PROJECT_ID` as non-empty, `FCM_CLIENT_EMAIL` as an email-shaped string and `FCM_PRIVATE_KEY` as a PEM string starting `-----BEGIN PRIVATE KEY-----` and ending its matching footer, so a wrong paste stops the worker at startup like any other invalid variable. They key the FCM client of 2.6.1
 - `ENVIRONMENT` is required, `z.enum(["development", "staging", "production"])`. It names the deployment the worker runs in. It is a plain var, never a secret. The top-level `vars` of wrangler.jsonc set it to `development`, which local dev and the tests both read, and the 3.1 env blocks set `staging` and `production`. Today it only decides whether the API docs of 2.5 are served
 
 ### 0.3 Code Smells
@@ -438,7 +440,7 @@ One row per recipient per UTC day, created on first claim of that day.
 
 #### 2.2.13 notificationdevice
 
-Push sending is out of scope for now, only registration and unregistration land.
+The registration side of push notifications per 2.4.10, with sending per 2.6.
 
 - `id` text pk
 - `userId` text notNull, references `user.id`
@@ -446,6 +448,8 @@ Push sending is out of scope for now, only registration and unregistration land.
 - `platform` text notNull, enum `android` | `ios`
 - `createdAt`, `deletedAt`
 - Unique on `(userId, token)`
+- `platform` is informational only. FCM HTTP v1 takes both platforms' tokens through the same endpoint, so sending never branches on it
+- A send answered with FCM's unregistered error soft deletes the row through the token cleanup of 2.6
 
 #### 2.2.14 notificationpreference
 
@@ -589,7 +593,7 @@ General rules:
 The gateway is Xendit, using the current Payments API v3 **Payment Session** product with `mode: PAYMENT_LINK`, which matches the intended flow. The backend creates a session, receives a hosted checkout URL, the Flutter app opens it in a webview, and the outcome arrives asynchronously on a session webhook. The legacy Invoice API is not used.
 
 - `POST /reservations/:id/pay`: the consumer who owns the reservation
-    - creates a Xendit Payment Session from the server, `POST https://api.xendit.co/sessions` with Basic auth over `XENDIT_SECRET_KEY`, body `session_type: "PAY"`, `mode: "PAYMENT_LINK"`, `currency: "IDR"`, `country: "ID"`, `amount` = the reservation's `totalPrice`, `reference_id` = the reservation's `orderCode`, and `success_return_url` / `cancel_return_url` built from `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS and both carrying `reservationId`
+    - creates a Xendit Payment Session from the server, `POST https://api.xendit.co/sessions` with Basic auth over `XENDIT_SECRET_KEY`, body `session_type: "PAY"`, `mode: "PAYMENT_LINK"`, `capture_method: "AUTOMATIC"`, `currency: "IDR"`, `country: "ID"`, `amount` = the reservation's `totalPrice`, `reference_id` = the reservation's `orderCode`, and `success_return_url` / `cancel_return_url` built from `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS and both carrying `reservationId`
     - sessions are short-lived by Xendit's recommendation, the default 30 minute expiry stands. When the user retries after an expiry, this endpoint creates a new session and overwrites the reservation's payment row, keeping one payment row per reservation
     - `200`: `{ "paymentUrl", "expiresAt" }`, `paymentUrl` being Xendit's `payment_link_url` for the webview
     - `403`: not the reservation's consumer, `409`: the reservation is not a discount listing reservation in `pending`
@@ -792,6 +796,47 @@ Each step ends with the AGENTS.md gate green:
 4. `invalidBody`, `invalidQuery` and `readJsonBody` are deleted from `src/api/shared.ts` once nothing imports them
 5. The 2.5.5 coverage test, which passes only once every route is documented
 
+### 2.6 Push Notifications
+
+Sending is fire-and-forget and never part of a route's own batch. There is no notification table, no inbox and no scheduled sender. A push that fails to send is lost and nothing else changes, every screen that matters already shows the same state through its normal endpoints, and the payment flow's source of truth stays the reservation row and the client's polling per 2.4.3.
+
+#### 2.6.1 FCM client
+
+- The provider is **Firebase Cloud Messaging** through its HTTP v1 REST API, one `POST https://fcm.googleapis.com/v1/projects/<projectId>/messages:send` per device token, made with plain `fetch`. No Firebase SDK is bundled
+- The client lives in `src/lib/push.ts`, mirroring `src/lib/xendit.ts`. It builds the OAuth 2.0 access token by signing a JWT with `crypto.subtle` over `FCM_PRIVATE_KEY` with `FCM_CLIENT_EMAIL` as the issuer and `FCM_PROJECT_ID` naming the audience and the send URL, then exchanging it at Google's token endpoint, the same no-SDK signing family as the `aws4fetch` presigning of 0.2.3. The access token is cached in module scope until five minutes before its `exp`, so one exchange serves every request in the isolate
+- `sendPush(env, token, message)` returns `sent`, `unregistered` or `failed`, parsing the response with Zod. FCM's `UNREGISTERED` and `INVALID_ARGUMENT` token errors map to `unregistered`, everything else to `failed`
+- Each message carries an FCM `notification` block with `title` and `body` composed server-side, and a `data` block whose `type` is the event name of 2.6.2 plus the id fields the event names, so the Flutter app routes the tap to the right screen. The `data` values are strings, as FCM requires
+
+#### 2.6.2 Event map
+
+Every target below is first filtered through the fan-out rules of 2.6.3. Duplicate webhook events write nothing per 2.4.3, so they trigger no second push.
+
+- `payment.confirmed`, on the `payment_session.completed` webhook of 2.4.3 after its confirm batch, to the reservation's consumer, data `{ reservationId }`
+- `reservation.created`, on `POST /reservations` after its create batch, to the listing's partner, data `{ reservationId, listingId }`. Both channels send it, a donation claim reads as the partner's donation being claimed
+- `reservation.cancelled`, on `POST /reservations/:id/cancel`, to the party that did not perform the cancel, data `{ reservationId }`
+- `reservation.completed`, on `POST /reservations/:id/validate` with the correct pin, to the consumer, data `{ reservationId }`
+- `distribution.created`, on `POST /distributions`, to the recipient, data `{ distributionId }`
+- `distribution.accepted`, on `POST /distributions/:id/accept`, to the partner and the recipient, data `{ distributionId }`
+- `distribution.pickedup`, on `POST /distributions/:id/pickup`, to the partner and the recipient, data `{ distributionId }`
+- `distribution.delivered`, on `POST /distributions/:id/deliver`, to the partner and the recipient, data `{ distributionId }`
+- `kyc.approved` and `kyc.rejected`, on the 2.4.7 routes, to the applicant, data `{ kycId }`
+- `listing.created`, on `POST /listings`, to every live favouriter of the listing's partner per 2.2.12, data `{ listingId }`
+
+Excluded on purpose:
+
+- Lazy expiry per 2.3 fires inside whatever request happens to touch the expired row, so its transition belongs to no event and sends no push
+- Nearby listing pushes over `lastKnownLat` and `lastKnownLng` stay out of this version. The columns and the `update:loc` action of 1.2.2 stay as they are and serve this future version
+- Wrong pin attempts, presigns, and preference or last-known-location updates send nothing
+
+#### 2.6.3 Fan-out and failure rules
+
+- `notifyUser(db, ctx, env, userId, event)` in `src/lib/push.ts` composes one user's fan-out. It reads the user's `notificationpreference` and live `notificationdevice` rows through the 2.3 query files, skips the send when a preference row exists with `enabled` false, and resolves a missing preference row to `enabled: true` per 2.4.10
+- It sends to every live device of the user inside one `ctx.waitUntil`, so the enclosing route's response never waits on FCM and an FCM outage never fails a route
+- An `unregistered` result soft deletes that device row, keeping the device list self-cleaning. A `failed` result is logged through the 3.6 observability and dropped, there is no retry
+- Neither the send nor the device cleanup writes an audit row. The 2.3 audit rule scopes to non-GET routes, the triggering route already wrote its own audit row, and a lost push needs no trail
+- `listing.created` is the only event with an unbounded target list. The fan-out stays small in practice, favourites per partner are few, and it rides the same one `waitUntil`
+- A send never blocks, fails or slows the response that triggered it, and no push is ever read back. The only write a send can cause is the device soft delete above
+
 ## 3. Deployment
 
 The backend ships as one Cloudflare Worker per environment. There are two environments, staging and production, deployed by GitHub Actions. Local development through `wrangler dev` with local D1 and `.env` stays as defined in 0.2 and is out of scope here.
@@ -841,7 +886,7 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 
 ### 3.4 Secrets and vars
 
-- Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY` and `XENDIT_WEBHOOK_TOKEN`
+- Secrets, set per environment with `wrangler secret put`: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PIN_HASH_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY`
 - Non-secret values live as `vars` in the env blocks of wrangler.jsonc: `STORAGE_PUBLIC_BASE_URL` per 3.2 and the required `PAYMENT_RETURN_URL_BASE` per 0.2.3, both HTTPS, plus `R2_ACCOUNT_ID`, `STORAGE_BUCKET_NAME` and `KYC_STORAGE_BUCKET_NAME` per 0.2.3 matching that env's buckets of 3.1. `BETTER_AUTH_URL` is a required var per 0.2.3, the worker's public HTTPS origin
 - `PAYMENT_RETURN_URL_BASE` is the worker's origin plus `/payments`, `https://staging-surplus-api.hyourei.com/payments` and `https://surplus-api.hyourei.com/payments`. Nothing is served there per 0.2.3, the app only intercepts it
 - `ENVIRONMENT` per 0.2.3 is a var in every env block, `staging` and `production` matching the env name
@@ -853,11 +898,15 @@ Rollout is instant at 100%, no gradual deployment and no canary. Code rolls back
 - Until launch only staging receives webhook deliveries. Production discount checkout creates sessions that never complete, since the completion event always lands on staging. Donations do not use Xendit and work in both environments
 - At launch, the live callback URL is registered to `https://surplus-api.hyourei.com/api/v1/payments/webhook` and the production secrets carry the live mode values per 3.4, no code change
 - Google OAuth needs no per environment redirect config. The 1.1 flow verifies the ID token against `GOOGLE_CLIENT_ID` only
+- One Firebase project per environment, a staging project and a production project, since FCM settings and topics cannot fork per environment the way Xendit's dev and live keys do. The Flutter app embeds the matching project's `google-services.json` / `GoogleService-Info.plist` per build. One service account key with the Cloud Messaging role per project, whose JSON's `project_id`, `client_email` and `private_key` become that environment's `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY` per 3.4. The private key keeps its PEM newlines and is set by piping the extracted key file into `wrangler secret put FCM_PRIVATE_KEY < key.pem`, since quoting it into a shell string mangles the line breaks
+- Pushing to iOS requires the APNs auth key uploaded to each Firebase project, a one-time registration per project
+- FCM needs no callback URL registration, pushes travel server to device and nothing calls back into the worker
 
 ### 3.6 Observability
 
 - wrangler.jsonc enables `observability`. Logs are readable in the Cloudflare dashboard and through `wrangler tail`
 - No external monitoring in v1. Xendit retries webhook deliveries up to six times, and the 2.4.3 idempotency makes redelivery safe
+- Push sends of 2.6 log their `failed` results and stay visible in the same logs. Nothing retries them and nothing external watches them, matching the best-effort stance of 2.6
 
 ### 3.7 First deploy runbook
 

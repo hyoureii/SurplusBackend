@@ -11,3 +11,4 @@
     - If only working on project specs, skip this
 - **Dont** ever use comments, unless its already in the file
 - If new decisions are made and were not on the spec, add it where appropriate
+- **Dont** push changes automatically, commits are fine as long as its still local

@@ -44,6 +44,7 @@ describe("createPaymentSession", () => {
             reference_id: "DS-0001",
             session_type: "PAY",
             mode: "PAYMENT_LINK",
+            capture_method: "AUTOMATIC",
             currency: "IDR",
             country: "ID",
             amount: 20000,

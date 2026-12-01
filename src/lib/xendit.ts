@@ -48,6 +48,7 @@ export async function createPaymentSession(
         reference_id: request.referenceId,
         session_type: "PAY",
         mode: "PAYMENT_LINK",
+        capture_method: "AUTOMATIC",
         currency: "IDR",
         country: "ID",
         amount: request.amount,

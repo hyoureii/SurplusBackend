@@ -133,6 +133,7 @@ describe("POST /reservations/:id/pay", () => {
             amount: 40000,
             session_type: "PAY",
             mode: "PAYMENT_LINK",
+            capture_method: "AUTOMATIC",
             success_return_url: `https://app.example.com/payments/success?reservationId=${order.id}`,
             cancel_return_url: `https://app.example.com/payments/cancel?reservationId=${order.id}`,
         });
