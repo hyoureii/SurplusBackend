@@ -47,6 +47,7 @@ root/
         - env.ts: where environment variable validation using **Zod** will be done
 - scripts/: contains all scripts used in this app including test scripts
     - add-user.ts: run with `bun run user:add [--role <role>]`, inserts a test user with the given role from 1.2.1, default `user`, plus a 30 day session into the local D1 through `wrangler d1 execute surplus-db --local`, and prints the user id, email, role and Bearer token. Local only, it never targets staging or production. Apply migrations locally first with `wrangler d1 migrations apply surplus-db --local`
+    - send-push.ts: run with `bun run push:send <device-token> [--event <event type>] [--channel discount|donation]`, sends one real FCM HTTP v1 message through the 2.6.1 client to that device using the three `FCM_*` values from `.env`, and prints the send URL, HTTP status, raw response body and the `sendPush` result. Event defaults to `payment.confirmed` and channel to `discount`. Local only, it needs no D1 data
 - wrangler.jsonc: cloudflare worker configuration via wrangler, with the D1 database bound as `DB`, a public R2 bucket bound as `STORAGE` holding listing images, and a private R2 bucket bound as `KYC_STORAGE` holding KYC documents
 - drizzle.config.ts: drizzle configuration
 - vitest.config.ts: vitest configuration

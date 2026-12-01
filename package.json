@@ -11,6 +11,7 @@
         "format:check": "oxfmt --check",
         "cf-typegen": "wrangler types --env-interface CloudflareBindings",
         "test": "vitest run",
+        "push:send": "bun scripts/send-push.ts",
         "user:add": "bun scripts/add-user.ts"
     },
     "dependencies": {

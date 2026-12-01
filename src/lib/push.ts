@@ -112,7 +112,7 @@ export function resetPushTokenCache(): void {
     cachedToken = null;
 }
 
-export function fcmSendUrl(env: Env): string {
+export function fcmSendUrl(env: Pick<Env, "FCM_PROJECT_ID">): string {
     return `${FCM_SEND_URL_BASE}${env.FCM_PROJECT_ID}/messages:send`;
 }
 
@@ -141,7 +141,18 @@ function pemBytes(pem: string): Uint8Array {
     return bytes;
 }
 
-async function exchangeAccessToken(env: Env, nowMs: number): Promise<CachedToken> {
+function parseJson(body: string): unknown {
+    try {
+        return JSON.parse(body);
+    } catch {
+        return null;
+    }
+}
+
+export async function exchangeAccessToken(
+    env: Pick<Env, "FCM_CLIENT_EMAIL" | "FCM_PRIVATE_KEY">,
+    nowMs: number,
+): Promise<CachedToken> {
     const iat = Math.floor(nowMs / 1000);
     const header = base64urlJson({ alg: "RS256", typ: "JWT" });
     const claims = base64urlJson({
@@ -172,9 +183,10 @@ async function exchangeAccessToken(env: Env, nowMs: number): Promise<CachedToken
             assertion,
         }),
     });
-    const parsed = tokenResponseSchema.safeParse(await response.json().catch(() => null));
+    const body = await response.text();
+    const parsed = tokenResponseSchema.safeParse(parseJson(body));
     if (!parsed.success) {
-        throw new Error("FCM token exchange failed");
+        throw new Error(`FCM token exchange failed: HTTP ${response.status} ${body}`);
     }
     return {
         token: parsed.data.access_token,
@@ -204,6 +216,26 @@ function mapsToUnregistered(
     return status === "INVALID_ARGUMENT" && (message ?? "").toLowerCase().includes("token");
 }
 
+export function pushResultFromResponse(ok: boolean, body: string): PushResult {
+    if (ok) {
+        return "sent";
+    }
+    const parsed = fcmErrorSchema.safeParse(parseJson(body));
+    if (!parsed.success) {
+        return "failed";
+    }
+    if (
+        mapsToUnregistered(
+            parsed.data.error.status,
+            parsed.data.error.message,
+            parsed.data.error.details,
+        )
+    ) {
+        return "unregistered";
+    }
+    return "failed";
+}
+
 export async function sendPush(env: Env, token: string, message: PushMessage): Promise<PushResult> {
     const access = await accessToken(env);
     const response = await fetch(fcmSendUrl(env), {
@@ -220,23 +252,7 @@ export async function sendPush(env: Env, token: string, message: PushMessage): P
             },
         }),
     });
-    if (response.ok) {
-        return "sent";
-    }
-    const parsed = fcmErrorSchema.safeParse(await response.json().catch(() => null));
-    if (!parsed.success) {
-        return "failed";
-    }
-    if (
-        mapsToUnregistered(
-            parsed.data.error.status,
-            parsed.data.error.message,
-            parsed.data.error.details,
-        )
-    ) {
-        return "unregistered";
-    }
-    return "failed";
+    return pushResultFromResponse(response.ok, await response.text());
 }
 
 function eventData(event: PushEvent): Record<string, string> {
@@ -273,6 +289,10 @@ function messageFor(event: PushEvent): { title: string; body: string } {
     return eventCopy[event.type];
 }
 
+export function composePushMessage(event: PushEvent): PushMessage {
+    return { ...messageFor(event), data: eventData(event) };
+}
+
 export async function notifyUser(
     db: Database,
     ctx: WaitUntilContext,
@@ -292,7 +312,7 @@ export async function notifyUsers(
     userIds: PushAudience,
     event: PushEvent,
 ): Promise<void> {
-    const message = { ...messageFor(event), data: eventData(event) };
+    const message = composePushMessage(event);
     ctx.waitUntil(
         (async () => {
             let audience: readonly string[];
