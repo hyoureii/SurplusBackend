@@ -151,6 +151,7 @@ The actions for user and session resource defined below are the additinal ones.
 - `user`:
     - `read:me`: for audit purposes, it will still only guarded by account ownership
     - `update:me`: for audit purposes, it will still only guarded by account ownership
+    - the default `user` actions `list` and `set-role` gate the 1.5 admin routes, and only `admin` holds them
 - `session`:
     - `revoke:me`: for audit purposes, it will still only guarded by account ownership
 - `discountlisting` and `donationlisting`:
@@ -235,7 +236,7 @@ Implementation decisions:
 - `requireSession` in `src/middleware/session.ts` reads the Bearer session through `auth.api.getSession` and sets `auth`, `session` and `user` on the Hono context, typed by `AuthEnv`. No valid session returns `401 { "error": "Unauthorized" }`
 - `requirePermission(permissions)` in `src/middleware/permission.ts` runs after `requireSession` and calls `auth.api.userHasPermission` with the user's role in the body and no headers, so Better Auth checks the role against `roles` without a DB read. `permissions` is typed from the access control statements, so only real resource and action pairs compile. A denied check returns `403 { "error": "Forbidden" }`
 - A user holds exactly one role. `parseRole` in `src/lib/access-control.ts` maps a null `user.role` to `user` and rejects any value that is not exactly one key of `roles`, including comma separated values, so `requirePermission` returns `403`
-- The KYC gate is the role itself, with no middleware. `donorPartner`, `verifiedRecipient` and `volunteer` are granted only by an approved KYC per 2.2.9 and 2.4.7, so a permission held only by those roles already requires a verified identity
+- The KYC gate is the role itself, with no middleware. `donorPartner`, `verifiedRecipient` and `volunteer` are granted by an approved KYC per 2.2.9 and 2.4.7, or directly by an admin through 1.5, so a permission held only by those roles requires a verified identity unless an admin bypassed it
 - Ownership checks, such as the donorPartner that owns the listing, live in the endpoint after it loads the row and return `403`
 - Gated routes chain `requireSession, requirePermission({ ... })` before the handler. Routes that only need a session, such as `/auth/logout` and `/me`, use `requireSession` alone
 
@@ -261,6 +262,31 @@ Implementation decisions:
     - `400`: `{ "error", "details" }` when the body fails validation
     - `401`: `{ "error" }` when there is no valid session
 - All four endpoints live in `src/api/auth.ts`. `POST /auth/google` builds the Better Auth instance per request through `createAuthFromBindings` in `src/lib/auth.ts`, the other three get it from `requireSession`
+
+### 1.5 Admin User Management
+
+Admin-only routes over the `user` table. They use the default `user:list` and `user:set-role` actions of 1.2.2, which only `admin` holds, and follow the 2.4 general rules for prefixes, errors, pagination and timestamps. Ban and unban are out of scope in this version, so the `banned`, `banReason` and `banExpires` columns of 1.2.3 stay unused.
+
+- `GET /admin/users`: list users, newest first
+    - query: `role`, `q`, `page`, `limit`
+    - `role` filters by the effective role of 1.3, so `role=user` also matches a null `user.role`
+    - `q` is a contains match over `name` and `email`
+    - `200`: `{ items, total, page, limit }`, each item carrying `id`, `name`, `email`, `emailVerified`, `image`, `role`, `createdAt` and `updatedAt`
+    - soft-deleted users are never listed
+- `PATCH /admin/users/:id/role`: set a user's role, bypassing KYC
+    - body: `{ "role": "user" | "donorPartner" | "verifiedRecipient" | "volunteer" | "admin" }`
+    - `200`: the updated user, same shape as an item above
+    - `400`: an unknown role or an unknown field
+    - `404`: missing or soft-deleted user
+    - `409`: the target is the caller, so an admin can never change their own role
+- Implementation decisions:
+    - Routes live in `src/api/users.ts` with tag `users`, mounted on the `/api/v1` router in `src/index.ts`. `listUsers` and `updateUserRole` live in `src/db/queries/user.ts`.
+    - The role is validated against the five keys of `roles` in `src/lib/access-control.ts`, never against a free string. The update writes `user.role` and `updatedAt` directly through Drizzle, guarded on `deletedAt IS NULL`. It does not call `auth.api.setRole`, so the audit row sits in the same `db.batch` as the update. The KYC approve path of 2.4.7 keeps its `auth.api.setRole` call.
+    - A null `user.role` reads as `user` in the list, matching `parseRole` of 1.3. An unrecognized stored value is returned as stored, so a broken account is visible to the admin.
+    - A role change does not revoke sessions and does not touch KYC applications. The next request reads the new role from `user.role`, so the change takes effect without a new sign-in.
+    - Granting `donorPartner` or `verifiedRecipient` only grants the role. The user still registers their location through `PUT /me/location` of 2.4.5.
+    - A role change never cascades. Listings, reservations and distributions keep their state, so the admin should have the target close live work before a demotion. A live-work guard is deferred until the admin has a way to clean that work up.
+    - The audit action is `user.role.update` with `resource: "user"`, the target's id as `resourceId` and metadata `{ role, previousRole }`. The actor is the admin.
 
 ## 2. Services & Resources
 
@@ -476,7 +502,7 @@ Append only, immutable, never soft deleted.
 
 - `user` gains `lastKnownLat` real, `lastKnownLng` real and `lastKnownAt` integer timestamp, all nullable, for the `update:loc` notification action
 - The columns are declared in `src/db/schemas/user.ts` and registered through Better Auth's `user.additionalFields` so the session user object carries them
-- `role` on `user` holds the active role name from 1.2.1, granted through the KYC flow or the admin API
+- `role` on `user` holds the active role name from 1.2.1, granted through the KYC flow or the 1.5 admin role change
 
 ### 2.3 Query Design
 
@@ -662,7 +688,7 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
 #### 2.4.7 kyc
 
 - `POST /kyc`: submit, body `{ "requestedRole" }`, `409` when an application is already pending
-    - only callers whose role is `user` may submit, every other role gets `409`. A user holds exactly one role per 1.3, so moving between KYC roles goes through an admin and never through a second application
+    - only callers whose role is `user` may submit, every other role gets `409`. A user holds exactly one role per 1.3, so moving between KYC roles goes through the admin role change of 1.5 and never through a second application
 - `GET /kyc/mine`: the caller's own applications (`read:me`)
 - `GET /kyc`: applications for review (admin), `?status` filter, `pending` default
 - `POST /kyc/:id/approve`: admin, grants the role through Better Auth's admin API and stamps `reviewedBy` and `reviewedAt`
