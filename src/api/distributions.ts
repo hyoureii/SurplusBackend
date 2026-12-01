@@ -19,6 +19,8 @@ import {
 import { expireStaleListings, readListingById } from "@/db/queries/listing";
 import { distributionInsertSchema } from "@/db/schemas/distribution";
 import { readUserById } from "@/db/queries/user";
+import { parseEnv } from "@/lib/env";
+import { notifyUser, notifyUsers } from "@/lib/push";
 import { requirePermission } from "@/middleware/permission";
 import { requireSession, type AuthEnv } from "@/middleware/session";
 
@@ -64,6 +66,7 @@ distributionRoutes.post(
     validator("json", createDistributionSchema, validationHook),
     async (c) => {
         const body = c.req.valid("json");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         const now = new Date();
         await expireStaleListings(db, now, { id: body.listingId });
@@ -89,6 +92,10 @@ distributionRoutes.post(
         if (!created) {
             return c.json({ error: "Listing unavailable or out of stock" }, 409);
         }
+        await notifyUser(db, c.executionCtx, env, created.recipientId, {
+            type: "distribution.created",
+            distributionId: created.id,
+        });
         return c.json(serializeRow(created), 201);
     },
 );
@@ -193,6 +200,7 @@ distributionRoutes.post(
     requirePermission({ distribution: ["accept"] }),
     async (c) => {
         const id = c.req.param("id");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         if (!(await readDistributionById(db, id))) {
             return c.json({ error: "Not found" }, 404);
@@ -207,6 +215,10 @@ distributionRoutes.post(
         if (!accepted) {
             return c.json({ error: "Distribution is not open" }, 409);
         }
+        await notifyUsers(db, c.executionCtx, env, [accepted.partnerId, accepted.recipientId], {
+            type: "distribution.accepted",
+            distributionId: accepted.id,
+        });
         return c.json(serializeRow(accepted));
     },
 );
@@ -227,6 +239,7 @@ distributionRoutes.post(
     requirePermission({ distribution: ["pickup"] }),
     async (c) => {
         const id = c.req.param("id");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         const existing = await readDistributionById(db, id);
         if (!existing) {
@@ -245,6 +258,10 @@ distributionRoutes.post(
         if (!pickedUp) {
             return c.json({ error: "Distribution is not accepted" }, 409);
         }
+        await notifyUsers(db, c.executionCtx, env, [pickedUp.partnerId, pickedUp.recipientId], {
+            type: "distribution.pickedup",
+            distributionId: pickedUp.id,
+        });
         return c.json(serializeRow(pickedUp));
     },
 );
@@ -265,6 +282,7 @@ distributionRoutes.post(
     requirePermission({ distribution: ["deliver"] }),
     async (c) => {
         const id = c.req.param("id");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         const existing = await readDistributionById(db, id);
         if (!existing) {
@@ -283,6 +301,10 @@ distributionRoutes.post(
         if (!delivered) {
             return c.json({ error: "Distribution is not picked up" }, 409);
         }
+        await notifyUsers(db, c.executionCtx, env, [delivered.partnerId, delivered.recipientId], {
+            type: "distribution.delivered",
+            distributionId: delivered.id,
+        });
         return c.json(serializeRow(delivered));
     },
 );

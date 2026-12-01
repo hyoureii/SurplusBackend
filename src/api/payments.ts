@@ -20,6 +20,7 @@ import {
 } from "@/db/queries/reservation";
 import { parseEnv } from "@/lib/env";
 import { generatePin, hashPin } from "@/lib/pin";
+import { notifyUser } from "@/lib/push";
 import { XenditError, createPaymentSession, paymentSessionWebhookSchema } from "@/lib/xendit";
 import { requirePermission } from "@/middleware/permission";
 import { requireSession, type AuthEnv } from "@/middleware/session";
@@ -156,6 +157,10 @@ paymentRoutes.post(
                 },
                 webhookAudit(target.consumerId, "payment.complete"),
             );
+            await notifyUser(db, c.executionCtx, env, target.consumerId, {
+                type: "payment.confirmed",
+                reservationId: target.id,
+            });
             return c.json({ received: true });
         }
         await expirePaymentSession(

@@ -5,6 +5,7 @@ import { errorResponses, jsonResponse, paginated } from "@/api/openapi";
 import { pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import { createAuditLogEntry } from "@/db/queries/auditlog";
+import { listPartnerFavoriters } from "@/db/queries/favorite";
 import {
     browseListings,
     closeListing,
@@ -28,6 +29,7 @@ import {
     listingStatus,
 } from "@/db/schemas/listing";
 import { parseEnv, type Env } from "@/lib/env";
+import { notifyUsers } from "@/lib/push";
 import { presignPut, publicUrl } from "@/lib/storage";
 import { requireSession, type AuthEnv } from "@/middleware/session";
 import { requirePermission } from "@/middleware/permission";
@@ -348,6 +350,13 @@ listingRoutes.post(
             values,
             listingAudit(body.channel, "listing.create", c.var.user.id),
         );
+        const favouriters = await listPartnerFavoriters(db, created.partnerId);
+        if (favouriters.length > 0) {
+            await notifyUsers(db, c.executionCtx, env, favouriters, {
+                type: "listing.created",
+                listingId: created.id,
+            });
+        }
         return c.json(listingBody(env, created), 201);
     },
 );

@@ -24,6 +24,7 @@ import type { Reservation, ReservationListItem } from "@/db/queries/reservation"
 import { reservationInsertSchema, reservationStatus } from "@/db/schemas/reservation";
 import { parseEnv, type Env } from "@/lib/env";
 import { generatePin, hashPin } from "@/lib/pin";
+import { notifyUser } from "@/lib/push";
 import { publicUrl } from "@/lib/storage";
 import { hasPermission, requirePermission } from "@/middleware/permission";
 import { requireSession, type AuthEnv } from "@/middleware/session";
@@ -130,6 +131,11 @@ reservationRoutes.post(
             if (!created) {
                 return c.json({ error: "Listing unavailable or out of stock" }, 409);
             }
+            await notifyUser(db, c.executionCtx, env, target.partnerId, {
+                type: "reservation.created",
+                reservationId: created.id,
+                listingId: target.id,
+            });
             return c.json(reservationBody(created), 201);
         }
         const pin = generatePin();
@@ -141,6 +147,11 @@ reservationRoutes.post(
         if (!created) {
             return c.json({ error: "Listing unavailable, out of stock or quota exhausted" }, 409);
         }
+        await notifyUser(db, c.executionCtx, env, target.partnerId, {
+            type: "reservation.created",
+            reservationId: created.id,
+            listingId: target.id,
+        });
         return c.json({ ...reservationBody(created), pin }, 201);
     },
 );
@@ -238,6 +249,7 @@ reservationRoutes.post(
     requirePermission({ reservation: ["cancel"] }),
     async (c) => {
         const id = c.req.param("id");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         const now = new Date();
         await expireStaleReservations(db, now, { id });
@@ -257,6 +269,12 @@ reservationRoutes.post(
         if (!cancelled) {
             return c.json({ error: "Reservation is not pending or confirmed" }, 409);
         }
+        const notifiedId =
+            existing.consumerId === c.var.user.id ? existing.partnerId : existing.consumerId;
+        await notifyUser(db, c.executionCtx, env, notifiedId, {
+            type: "reservation.cancelled",
+            reservationId: id,
+        });
         return c.json(reservationBody(cancelled));
     },
 );
@@ -364,6 +382,10 @@ reservationRoutes.post(
         if (!completed) {
             return c.json({ error: "Reservation is not confirmed" }, 409);
         }
+        await notifyUser(db, c.executionCtx, env, completed.reservation.consumerId, {
+            type: "reservation.completed",
+            reservationId: id,
+        });
         return c.json(reservationBody(completed.reservation));
     },
 );

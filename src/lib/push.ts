@@ -238,9 +238,11 @@ function eventData(event: PushEvent): Record<string, string> {
     }
 }
 
+type WaitUntilContext = { waitUntil(promise: Promise<unknown>): void };
+
 export async function notifyUser(
     db: Database,
-    ctx: ExecutionContext,
+    ctx: WaitUntilContext,
     env: Env,
     userId: string,
     event: PushEvent,
@@ -250,13 +252,13 @@ export async function notifyUser(
 
 export async function notifyUsers(
     db: Database,
-    ctx: ExecutionContext,
+    ctx: WaitUntilContext,
     env: Env,
     userIds: string[],
     event: PushEvent,
 ): Promise<void> {
     const targets: { userId: string; tokens: string[] }[] = [];
-    for (const userId of userIds) {
+    for (const userId of new Set(userIds)) {
         const preference = await readMyNotificationPreference(db, userId);
         if (preference && !preference.enabled) {
             continue;

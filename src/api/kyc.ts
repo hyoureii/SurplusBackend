@@ -26,6 +26,7 @@ import {
 } from "@/db/schemas/kycdocument";
 import { parseRole } from "@/lib/access-control";
 import { parseEnv, type Env } from "@/lib/env";
+import { notifyUser } from "@/lib/push";
 import { presignGet, presignPut } from "@/lib/storage";
 import { hasPermission, requirePermission } from "@/middleware/permission";
 import { requireSession, type AuthEnv } from "@/middleware/session";
@@ -223,6 +224,7 @@ kycRoutes.post(
     requirePermission({ kyc: ["approve"] }),
     async (c) => {
         const id = c.req.param("id");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         const existing = await readKycById(db, id);
         if (!existing) {
@@ -251,6 +253,10 @@ kycRoutes.post(
         if (!approved) {
             return c.json({ error: "Application is not pending" }, 409);
         }
+        await notifyUser(db, c.executionCtx, env, approved.userId, {
+            type: "kyc.approved",
+            kycId: approved.id,
+        });
         return c.json(serializeRow(approved));
     },
 );
@@ -273,6 +279,7 @@ kycRoutes.post(
     async (c) => {
         const body = c.req.valid("json");
         const id = c.req.param("id");
+        const env = parseEnv(c.env);
         const db = createDb(c.env.DB);
         if (!(await readKycById(db, id))) {
             return c.json({ error: "Not found" }, 404);
@@ -288,6 +295,10 @@ kycRoutes.post(
         if (!rejected) {
             return c.json({ error: "Application is not pending" }, 409);
         }
+        await notifyUser(db, c.executionCtx, env, rejected.userId, {
+            type: "kyc.rejected",
+            kycId: rejected.id,
+        });
         return c.json(serializeRow(rejected));
     },
 );
