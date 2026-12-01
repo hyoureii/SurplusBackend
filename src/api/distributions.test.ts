@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { distribution } from "@/db/schemas/distribution";
 import {
     applyMigrations,
@@ -9,11 +9,17 @@ import {
     readListingRow,
     seedActor,
     seedListing,
+    seedNotificationDevice,
     seedPartner,
+    stubFcm,
     testDb,
 } from "./testing";
 
 beforeAll(applyMigrations);
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
 
 type DistributionJson = {
     id: string;
@@ -224,6 +230,48 @@ describe("distribution transitions", () => {
             "distribution.pickup",
             "distribution.deliver",
         ]);
+    });
+
+    it("pushes accept, pickup and deliver to the partner and the recipient", async () => {
+        const { partner, recipient, volunteer, opened } = await seedOpenDistribution();
+        await seedNotificationDevice(partner.userId, "partner-device");
+        await seedNotificationDevice(recipient.userId, "recipient-device");
+        const sends = stubFcm();
+
+        expect(
+            (await call("POST", `/distributions/${opened.id}/accept`, { token: volunteer.token }))
+                .status,
+        ).toBe(200);
+        await vi.waitFor(() => expect(sends).toHaveLength(2));
+        expect(sends.map((send) => send.token).sort()).toEqual([
+            "partner-device",
+            "recipient-device",
+        ]);
+        expect(sends[0]).toMatchObject({
+            title: "Delivery accepted",
+            data: { type: "distribution.accepted", distributionId: opened.id },
+        });
+
+        expect(
+            (await call("POST", `/distributions/${opened.id}/pickup`, { token: volunteer.token }))
+                .status,
+        ).toBe(200);
+        await vi.waitFor(() =>
+            expect(sends.filter((send) => send.data.type === "distribution.pickedup")).toHaveLength(
+                2,
+            ),
+        );
+
+        expect(
+            (await call("POST", `/distributions/${opened.id}/deliver`, { token: volunteer.token }))
+                .status,
+        ).toBe(200);
+        await vi.waitFor(() =>
+            expect(
+                sends.filter((send) => send.data.type === "distribution.delivered"),
+            ).toHaveLength(2),
+        );
+        expect(sends).toHaveLength(6);
     });
 
     it("returns 409 on a transition the status does not allow", async () => {

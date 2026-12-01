@@ -50,7 +50,19 @@ function stubFcm(sendResponse: () => Response) {
 
 const unregistered = () =>
     Response.json(
-        { error: { status: "UNREGISTERED", message: "Requested entity was not found." } },
+        {
+            error: {
+                code: 404,
+                message: "Requested entity was not found.",
+                status: "NOT_FOUND",
+                details: [
+                    {
+                        "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                        errorCode: "UNREGISTERED",
+                    },
+                ],
+            },
+        },
         { status: 404 },
     );
 
@@ -59,8 +71,36 @@ function sent() {
 }
 
 function decodeSegment(segment: string): Record<string, unknown> {
-    const padded = segment.replaceAll("-", "+").replaceAll("_", "/");
+    let padded = segment.replaceAll("-", "+").replaceAll("_", "/");
+    while (padded.length % 4 !== 0) {
+        padded += "=";
+    }
     return JSON.parse(atob(padded)) as Record<string, unknown>;
+}
+
+async function generateTestKey() {
+    const pair = (await crypto.subtle.generateKey(
+        {
+            name: "RSASSA-PKCS1-v1_5",
+            modulusLength: 2048,
+            publicExponent: new Uint8Array([1, 0, 1]),
+            hash: "SHA-256",
+        },
+        true,
+        ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const pkcs8 = new Uint8Array(
+        (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
+    );
+    let binary = "";
+    for (const byte of pkcs8) {
+        binary += String.fromCharCode(byte);
+    }
+    const lines = btoa(binary).match(/.{1,64}/g) ?? [];
+    return {
+        publicKey: pair.publicKey,
+        pem: `-----BEGIN PRIVATE KEY-----\n${lines.join("\n")}\n-----END PRIVATE KEY-----`,
+    };
 }
 
 function captureContext() {
@@ -106,24 +146,44 @@ async function readDevice(token: string) {
 
 describe("sendPush", () => {
     it("signs a JWT, exchanges it for an access token and posts the message", async () => {
+        const { publicKey, pem } = await generateTestKey();
+        const pushEnv = { ...parsed, FCM_PRIVATE_KEY: pem };
         const { tokenCalls, sendCalls } = stubFcm(sent);
-        const result = await sendPush(parsed, "device-token", {
+        const result = await sendPush(pushEnv, "device-token", {
             title: "Payment confirmed",
             body: "Your order is confirmed.",
             data: { type: "payment.confirmed", reservationId: "res-1" },
         });
 
         expect(result).toBe("sent");
+        expect(fcmSendUrl(pushEnv)).toBe(
+            "https://fcm.googleapis.com/v1/projects/test-project/messages:send",
+        );
         expect(tokenCalls).toHaveLength(1);
-        const assertion = new URLSearchParams(String(tokenCalls[0]?.init?.body)).get("assertion");
+        const assertion = String(
+            new URLSearchParams(String(tokenCalls[0]?.init?.body)).get("assertion"),
+        );
         expect(assertion).toBeTruthy();
-        const [header, claims] = String(assertion).split(".");
+        const [header, claims, signature] = assertion.split(".");
         expect(decodeSegment(String(header))).toEqual({ alg: "RS256", typ: "JWT" });
         const payload = decodeSegment(String(claims));
         expect(payload.iss).toBe(parsed.FCM_CLIENT_EMAIL);
         expect(payload.scope).toBe("https://www.googleapis.com/auth/firebase.messaging");
         expect(payload.aud).toBe(FCM_TOKEN_URL);
         expect(Number(payload.exp) - Number(payload.iat)).toBe(3600);
+        let signatureB64 = String(signature).replaceAll("-", "+").replaceAll("_", "/");
+        while (signatureB64.length % 4 !== 0) {
+            signatureB64 += "=";
+        }
+        const signatureBytes = Uint8Array.from(atob(signatureB64), (char) => char.charCodeAt(0));
+        await expect(
+            crypto.subtle.verify(
+                "RSASSA-PKCS1-v1_5",
+                publicKey,
+                signatureBytes,
+                new TextEncoder().encode(`${header}.${claims}`),
+            ),
+        ).resolves.toBe(true);
 
         expect(sendCalls).toHaveLength(1);
         const headers = new Headers(sendCalls[0]?.init?.headers);
@@ -223,6 +283,29 @@ describe("notifyUser", () => {
         await drain();
 
         expect(sendCalls).toHaveLength(0);
+    });
+
+    it("keeps a device live and logs when the send fails", async () => {
+        const actor = await seedActor();
+        await seedDevice(actor.userId, "device-flaky");
+        stubFcm(() =>
+            Response.json(
+                { error: { status: "UNAVAILABLE", message: "Backend unavailable" } },
+                { status: 503 },
+            ),
+        );
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        const { ctx, drain } = captureContext();
+
+        await notifyUser(testDb(), ctx, parsed, actor.userId, {
+            type: "payment.confirmed",
+            reservationId: "res-1",
+        });
+        await drain();
+
+        expect(errorSpy).toHaveBeenCalled();
+        expect((await readDevice("device-flaky"))?.deletedAt).toBeNull();
+        errorSpy.mockRestore();
     });
 
     it("soft deletes a device FCM reports as unregistered", async () => {

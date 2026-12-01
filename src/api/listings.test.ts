@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { favorite } from "@/db/schemas/favorite";
 import {
     HOUR,
     applyMigrations,
@@ -8,10 +9,17 @@ import {
     readListingRow,
     seedActor,
     seedListing,
+    seedNotificationDevice,
     seedPartner,
+    stubFcm,
+    testDb,
 } from "./testing";
 
 beforeAll(applyMigrations);
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
 
 type ListingJson = {
     id: string;
@@ -188,6 +196,40 @@ describe("POST /listings", () => {
         const json = await response.json<ListingJson>();
         expect(json.promoFormat).toBeNull();
         expect((await auditFor(json.id))[0]?.resource).toBe("donationlisting");
+    });
+
+    it("pushes a new listing to every live favouriter of the partner", async () => {
+        const partner = await seedPartner();
+        const fan = await seedActor();
+        const removedFan = await seedActor();
+        const now = new Date();
+        for (const [actor, deletedAt] of [
+            [fan, null],
+            [removedFan, now],
+        ] as const) {
+            await testDb().insert(favorite).values({
+                id: crypto.randomUUID(),
+                userId: actor.userId,
+                partnerId: partner.userId,
+                createdAt: now,
+                deletedAt,
+            });
+            await seedNotificationDevice(actor.userId, `device-${actor.userId}`);
+        }
+        const sends = stubFcm();
+
+        const response = await call("POST", "/listings", {
+            token: partner.token,
+            body: createBody(),
+        });
+        expect(response.status).toBe(201);
+        const json = await response.json<ListingJson>();
+        await vi.waitFor(() => expect(sends).toHaveLength(1));
+        expect(sends[0]).toMatchObject({
+            token: `device-${fan.userId}`,
+            title: "New from a favourite",
+            data: { type: "listing.created", listingId: json.id },
+        });
     });
 
     it("returns 400 on validation failures", async () => {

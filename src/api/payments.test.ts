@@ -121,6 +121,56 @@ async function paidOrder() {
     return { ...seeded, sessionId };
 }
 
+type FcmRequestBody = {
+    message: {
+        token: string;
+        notification: { title: string; body: string };
+        data: Record<string, string>;
+    };
+};
+
+function stubPaymentAndPush(sessionId: string, fcmResponse: () => Response) {
+    const parsed = parseEnv(env);
+    const pushes: FcmRequestBody[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === XENDIT_SESSIONS_URL) {
+            return Response.json({
+                payment_session_id: sessionId,
+                payment_link_url: `https://xen.to/${sessionId}`,
+                expires_at: "2026-12-01T10:30:00Z",
+            });
+        }
+        if (url === FCM_TOKEN_URL) {
+            return Response.json({ access_token: "access-token", expires_in: 3600 });
+        }
+        if (url === fcmSendUrl(parsed)) {
+            pushes.push(JSON.parse(String(init?.body)) as FcmRequestBody);
+            return fcmResponse();
+        }
+        return realFetch(input, init);
+    });
+    return pushes;
+}
+
+async function seedBuyerDevice(userId: string) {
+    await testDb().insert(notificationdevice).values({
+        id: crypto.randomUUID(),
+        userId,
+        token: "buyer-device",
+        platform: "android",
+        createdAt: new Date(),
+    });
+}
+
+async function readBuyerDevice() {
+    const [row] = await testDb()
+        .select()
+        .from(notificationdevice)
+        .where(eq(notificationdevice.token, "buyer-device"));
+    return row;
+}
+
 describe("POST /reservations/:id/pay", () => {
     it("creates a Xendit session and stores one payment row", async () => {
         const { buyer, order } = await seedPendingOrder();
@@ -295,66 +345,57 @@ describe("POST /payments/webhook", () => {
         expect(response.status).toBe(400);
     });
 
-    it("pushes a confirmation to the consumer and drops an unregistered device", async () => {
+    it("pushes a payment confirmation once, skipping duplicate webhooks", async () => {
         const { buyer, order } = await seedPendingOrder();
         const sessionId = `ps-${crypto.randomUUID()}`;
-        const parsed = parseEnv(env);
-        const pushes: Record<string, unknown>[] = [];
-        vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-            const url = input instanceof Request ? input.url : String(input);
-            if (url === XENDIT_SESSIONS_URL) {
-                return Response.json({
-                    payment_session_id: sessionId,
-                    payment_link_url: `https://xen.to/${sessionId}`,
-                    expires_at: "2026-12-01T10:30:00Z",
-                });
-            }
-            if (url === FCM_TOKEN_URL) {
-                return Response.json({ access_token: "access-token", expires_in: 3600 });
-            }
-            if (url === fcmSendUrl(parsed)) {
-                pushes.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-                return Response.json(
-                    {
-                        error: {
-                            status: "UNREGISTERED",
-                            message: "Requested entity was not found.",
-                        },
-                    },
-                    { status: 404 },
-                );
-            }
-            return realFetch(input, init);
-        });
-        await testDb().insert(notificationdevice).values({
-            id: crypto.randomUUID(),
-            userId: buyer.userId,
-            token: "buyer-device",
-            platform: "android",
-            createdAt: new Date(),
-        });
+        const pushes = stubPaymentAndPush(sessionId, () =>
+            Response.json({ name: "projects/test-project/messages/1" }),
+        );
+        await seedBuyerDevice(buyer.userId);
 
         await pay(buyer.token, order.id);
         expect((await webhook(completedEvent(sessionId, order))).status).toBe(200);
 
         await vi.waitFor(() => expect(pushes).toHaveLength(1));
-        expect(pushes[0]).toMatchObject({
-            message: {
-                token: "buyer-device",
-                notification: { title: "Payment confirmed" },
-                data: { type: "payment.confirmed", reservationId: order.id },
-            },
+        expect(pushes[0]?.message).toMatchObject({
+            token: "buyer-device",
+            notification: { title: "Payment confirmed" },
+            data: { type: "payment.confirmed", reservationId: order.id },
         });
 
         expect((await webhook(completedEvent(sessionId, order))).status).toBe(200);
         await new Promise((resolve) => setTimeout(resolve, 100));
         expect(pushes).toHaveLength(1);
+    });
+
+    it("soft deletes an unregistered device after a pushed confirmation", async () => {
+        const { buyer, order } = await seedPendingOrder();
+        const sessionId = `ps-${crypto.randomUUID()}`;
+        stubPaymentAndPush(sessionId, () =>
+            Response.json(
+                {
+                    error: {
+                        code: 404,
+                        message: "Requested entity was not found.",
+                        status: "NOT_FOUND",
+                        details: [
+                            {
+                                "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                                errorCode: "UNREGISTERED",
+                            },
+                        ],
+                    },
+                },
+                { status: 404 },
+            ),
+        );
+        await seedBuyerDevice(buyer.userId);
+
+        await pay(buyer.token, order.id);
+        expect((await webhook(completedEvent(sessionId, order))).status).toBe(200);
+
         await vi.waitFor(async () => {
-            const [row] = await testDb()
-                .select()
-                .from(notificationdevice)
-                .where(eq(notificationdevice.token, "buyer-device"));
-            expect(row?.deletedAt).toBeInstanceOf(Date);
+            expect((await readBuyerDevice())?.deletedAt).toBeInstanceOf(Date);
         });
     });
 

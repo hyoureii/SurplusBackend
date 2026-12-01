@@ -1,14 +1,27 @@
 import { env } from "cloudflare:test";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { readKycById } from "@/db/queries/kyc";
 import { listKycDocumentsByKyc } from "@/db/queries/kycdocument";
 import { readUserById } from "@/db/queries/user";
 import { kyc } from "@/db/schemas/kyc";
-import { applyMigrations, auditBy, auditFor, call, seedActor, testDb } from "./testing";
+import {
+    applyMigrations,
+    auditBy,
+    auditFor,
+    call,
+    seedActor,
+    seedNotificationDevice,
+    stubFcm,
+    testDb,
+} from "./testing";
 import type { Actor } from "./testing";
 
 beforeAll(applyMigrations);
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
 
 type KycJson = {
     id: string;
@@ -283,6 +296,43 @@ describe("POST /kyc/:id/approve", () => {
             "kyc.submit",
             "kyc.approve",
         ]);
+    });
+
+    it("pushes the approval and rejection to the applicant", async () => {
+        const applicant = await seedActor();
+        const admin = await seedActor("admin");
+        await seedNotificationDevice(applicant.userId, "applicant-device");
+        const sends = stubFcm();
+
+        const application = await submit(applicant, "volunteer");
+        await upload(applicant, application.id, "holderId");
+        expect(
+            (await call("POST", `/kyc/${application.id}/approve`, { token: admin.token })).status,
+        ).toBe(200);
+        await vi.waitFor(() => expect(sends).toHaveLength(1));
+        expect(sends[0]).toMatchObject({
+            token: "applicant-device",
+            title: "Verification approved",
+            data: { type: "kyc.approved", kycId: application.id },
+        });
+
+        const other = await seedActor();
+        await seedNotificationDevice(other.userId, "other-device");
+        const rejected = await submit(other, "volunteer");
+        expect(
+            (
+                await call("POST", `/kyc/${rejected.id}/reject`, {
+                    token: admin.token,
+                    body: { reason: "Blurry document" },
+                })
+            ).status,
+        ).toBe(200);
+        await vi.waitFor(() => expect(sends).toHaveLength(2));
+        expect(sends[1]).toMatchObject({
+            token: "other-device",
+            title: "Verification rejected",
+            data: { type: "kyc.rejected", kycId: rejected.id },
+        });
     });
 
     it("returns 409 on incomplete documents or a non-pending application", async () => {

@@ -1,13 +1,17 @@
 import { applyD1Migrations, env, SELF } from "cloudflare:test";
 import type { D1Migration } from "cloudflare:test";
 import { eq } from "drizzle-orm";
+import { vi } from "vitest";
 import { createDb } from "@/db/db";
 import { auditlog } from "@/db/schemas/auditlog";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { location } from "@/db/schemas/location";
+import { notificationdevice } from "@/db/schemas/notificationdevice";
 import { session } from "@/db/schemas/session";
 import { user } from "@/db/schemas/user";
 import type { RoleName } from "@/lib/access-control";
+import { parseEnv } from "@/lib/env";
+import { FCM_TOKEN_URL, fcmSendUrl } from "@/lib/push";
 
 export const testDb = () => createDb(env.DB);
 
@@ -62,6 +66,54 @@ export async function seedPartner(): Promise<Actor & { locationId: string }> {
 }
 
 export const HOUR = 60 * 60 * 1000;
+
+export type FcmSend = {
+    token: string;
+    title: string;
+    body: string;
+    data: Record<string, string>;
+};
+
+const sentResponse = () => Response.json({ name: "projects/test-project/messages/1" });
+
+export function stubFcm(sendResponse: () => Response = sentResponse) {
+    const parsed = parseEnv(env);
+    const realFetch = globalThis.fetch;
+    const sends: FcmSend[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === FCM_TOKEN_URL) {
+            return Response.json({ access_token: "access-token", expires_in: 3600 });
+        }
+        if (url === fcmSendUrl(parsed)) {
+            const body = JSON.parse(String(init?.body)) as {
+                message: {
+                    token: string;
+                    notification: { title: string; body: string };
+                    data: Record<string, string>;
+                };
+            };
+            sends.push({
+                token: body.message.token,
+                ...body.message.notification,
+                data: body.message.data,
+            });
+            return sendResponse();
+        }
+        return realFetch(input, init);
+    });
+    return sends;
+}
+
+export async function seedNotificationDevice(userId: string, token: string) {
+    await testDb().insert(notificationdevice).values({
+        id: crypto.randomUUID(),
+        userId,
+        token,
+        platform: "android",
+        createdAt: new Date(),
+    });
+}
 
 export async function seedListing(partnerId: string, overrides: Record<string, unknown> = {}) {
     const now = new Date();

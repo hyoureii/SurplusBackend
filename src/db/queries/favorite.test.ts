@@ -4,7 +4,12 @@ import type { D1Migration } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "@/db/db";
 import type { Database } from "@/db/db";
-import { createFavorite, deleteMyFavorite, listMyFavorites } from "./favorite";
+import {
+    createFavorite,
+    deleteMyFavorite,
+    listMyFavorites,
+    listPartnerFavoriters,
+} from "./favorite";
 import { auditlog } from "@/db/schemas/auditlog";
 import { location } from "@/db/schemas/location";
 import { user } from "@/db/schemas/user";
@@ -101,5 +106,42 @@ describe("favorites", () => {
             ["favorite.delete", created.id],
             ["favorite.create", created.id],
         ]);
+    });
+
+    it("lists only live favouriters of a partner", async () => {
+        const db = createDb(env.DB);
+        const partnerId = await seedPartner(db, "fav-partner-fanout");
+        const fan = crypto.randomUUID();
+        const removedFan = crypto.randomUUID();
+        const deletedFan = crypto.randomUUID();
+        for (const [id, deletedAt] of [
+            [fan, null],
+            [removedFan, null],
+            [deletedFan, NOW],
+        ] as const) {
+            await db.insert(user).values({
+                id,
+                name: `fan-${id.slice(0, 6)}`,
+                email: `${id}@example.com`,
+                emailVerified: true,
+                deletedAt,
+                createdAt: NOW,
+                updatedAt: NOW,
+            });
+            await createFavorite(
+                db,
+                { userId: id, partnerId, now: NOW },
+                audit(id, "favorite.create"),
+            );
+        }
+        await deleteMyFavorite(
+            db,
+            removedFan,
+            partnerId,
+            NOW,
+            audit(removedFan, "favorite.delete"),
+        );
+
+        expect(await listPartnerFavoriters(db, partnerId)).toEqual([fan]);
     });
 });

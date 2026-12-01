@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { readDonationQuotaForDay, utcDay } from "@/db/queries/donationquota";
 import { readPinByReservationId } from "@/db/queries/pin";
 import { donationquota } from "@/db/schemas/donationquota";
@@ -15,11 +15,17 @@ import {
     readListingRow,
     seedActor,
     seedListing,
+    seedNotificationDevice,
     seedPartner,
+    stubFcm,
     testDb,
 } from "./testing";
 
 beforeAll(applyMigrations);
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
 
 type ReservationJson = {
     id: string;
@@ -84,6 +90,23 @@ describe("POST /reservations", () => {
         const quota = await readDonationQuotaForDay(testDb(), recipient.userId, utcDay(new Date()));
         expect(quota?.used).toBe(1);
         expect((await auditFor(claim.id)).map((row) => row.action)).toEqual(["reservation.create"]);
+    });
+
+    it("pushes a donation claim to the partner with donation copy", async () => {
+        const partner = await seedPartner();
+        const recipient = await seedActor("verifiedRecipient");
+        const listingId = await seedListing(partner.userId, donationListing);
+        await seedNotificationDevice(partner.userId, "partner-device");
+        const sends = stubFcm();
+
+        expect((await reserve(recipient.token, { listingId, qty: 1 })).status).toBe(201);
+        await vi.waitFor(() => expect(sends).toHaveLength(1));
+        expect(sends[0]).toMatchObject({
+            token: "partner-device",
+            title: "Donation claimed",
+            body: "A donation from your listing was claimed.",
+            data: { type: "reservation.created", listingId },
+        });
     });
 
     it("clamps pickupBy to safeUntil", async () => {
