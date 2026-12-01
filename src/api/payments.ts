@@ -145,7 +145,7 @@ paymentRoutes.post(
         }
         if (event.event === "payment_session.completed") {
             const pin = generatePin();
-            await completePaymentSession(
+            const completed = await completePaymentSession(
                 db,
                 {
                     reservationId: target.id,
@@ -157,10 +157,12 @@ paymentRoutes.post(
                 },
                 webhookAudit(target.consumerId, "payment.complete"),
             );
-            await notifyUser(db, c.executionCtx, env, target.consumerId, {
-                type: "payment.confirmed",
-                reservationId: target.id,
-            });
+            if (completed) {
+                await notifyUser(db, c.executionCtx, env, target.consumerId, {
+                    type: "payment.confirmed",
+                    reservationId: target.id,
+                });
+            }
             return c.json({ received: true });
         }
         await expirePaymentSession(

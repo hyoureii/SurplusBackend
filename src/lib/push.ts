@@ -257,36 +257,38 @@ export async function notifyUsers(
     userIds: string[],
     event: PushEvent,
 ): Promise<void> {
-    const targets: { userId: string; tokens: string[] }[] = [];
-    for (const userId of new Set(userIds)) {
-        const preference = await readMyNotificationPreference(db, userId);
-        if (preference && !preference.enabled) {
-            continue;
-        }
-        const devices = await listMyNotificationDevices(db, userId);
-        if (devices.length === 0) {
-            continue;
-        }
-        targets.push({ userId, tokens: devices.map((device) => device.token) });
-    }
-    if (targets.length === 0) {
+    const message = { ...eventCopy[event.type], data: eventData(event) };
+    const targets = new Set(userIds);
+    if (targets.size === 0) {
         return;
     }
-    const message = { ...eventCopy[event.type], data: eventData(event) };
     ctx.waitUntil(
         (async () => {
-            for (const target of targets) {
-                for (const token of target.tokens) {
-                    try {
-                        const result = await sendPush(env, token, message);
-                        if (result === "unregistered") {
-                            await softDeleteNotificationDeviceByToken(db, token, new Date());
-                        } else if (result === "failed") {
-                            console.error(`push ${event.type} to user ${target.userId} failed`);
-                        }
-                    } catch (error) {
-                        console.error(`push ${event.type} to user ${target.userId} failed`, error);
+            for (const userId of targets) {
+                try {
+                    const preference = await readMyNotificationPreference(db, userId);
+                    if (preference && !preference.enabled) {
+                        continue;
                     }
+                    const devices = await listMyNotificationDevices(db, userId);
+                    for (const device of devices) {
+                        try {
+                            const result = await sendPush(env, device.token, message);
+                            if (result === "unregistered") {
+                                await softDeleteNotificationDeviceByToken(
+                                    db,
+                                    device.token,
+                                    new Date(),
+                                );
+                            } else if (result === "failed") {
+                                console.error(`push ${event.type} to user ${userId} failed`);
+                            }
+                        } catch (error) {
+                            console.error(`push ${event.type} to user ${userId} failed`, error);
+                        }
+                    }
+                } catch (error) {
+                    console.error(`push ${event.type} to user ${userId} failed`, error);
                 }
             }
         })(),

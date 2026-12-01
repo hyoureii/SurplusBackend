@@ -345,6 +345,10 @@ describe("POST /payments/webhook", () => {
                 data: { type: "payment.confirmed", reservationId: order.id },
             },
         });
+
+        expect((await webhook(completedEvent(sessionId, order))).status).toBe(200);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(pushes).toHaveLength(1);
         await vi.waitFor(async () => {
             const [row] = await testDb()
                 .select()
