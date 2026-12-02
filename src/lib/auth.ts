@@ -39,6 +39,10 @@ export function createAuth(env: Env, db: ReturnType<typeof createDb>) {
                     type: "date",
                     required: false,
                 },
+                halalCertNumber: {
+                    type: "string",
+                    required: false,
+                },
             },
         },
         rateLimit: {
