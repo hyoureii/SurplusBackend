@@ -50,7 +50,7 @@
                 {
                     "binding": "DB",
                     "database_name": "surplus-db-staging",
-                    "database_id": "0f82970f-f18f-4670-84bf-cb0e20b5a0c8",
+                    "database_id": "0d4cd485-9670-41f1-bd06-969c45835c21",
                     "migrations_dir": "src/db/migrations",
                     "migrations_pattern": "src/db/migrations/*/migration.sql"
                 }
