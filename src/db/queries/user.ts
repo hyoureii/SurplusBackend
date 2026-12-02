@@ -41,6 +41,24 @@ export async function updateLastKnownLocation(
     return (results[0] as User[])[0] ?? null;
 }
 
+export async function updateHalalCertNumber(
+    db: Database,
+    userId: string,
+    halalCertNumber: string | null,
+    now: Date,
+    audit: AuditEntry,
+): Promise<User | null> {
+    const results = await runBatch(db, [
+        db
+            .update(user)
+            .set({ halalCertNumber, updatedAt: now })
+            .where(and(eq(user.id, userId), isNull(user.deletedAt)))
+            .returning(),
+        auditStatement(db, { ...audit, resourceId: userId }, now),
+    ]);
+    return (results[0] as User[])[0] ?? null;
+}
+
 export async function softDeleteUser(
     db: Database,
     userId: string,

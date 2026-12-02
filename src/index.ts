@@ -17,6 +17,7 @@ import { locationRoutes } from "@/api/locations";
 import { notificationRoutes } from "@/api/notifications";
 import { defaultValidationErrorResponse, documentation } from "@/api/openapi";
 import { paymentRoutes } from "@/api/payments";
+import { partnerRoutes } from "@/api/partners";
 import { receiptRoutes } from "@/api/receipts";
 import { reservationRoutes } from "@/api/reservations";
 import { reviewRoutes } from "@/api/reviews";
@@ -43,6 +44,7 @@ app.route("/api/v1", favoriteRoutes);
 app.route("/api/v1", notificationRoutes);
 app.route("/api/v1", csrRoutes);
 app.route("/api/v1", auditRoutes);
+app.route("/api/v1", partnerRoutes);
 
 const docsEnabled = createMiddleware<{ Bindings: CloudflareBindings }>(async (c, next) => {
     if (parseEnv(c.env).ENVIRONMENT === "production") {
