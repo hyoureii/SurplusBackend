@@ -1,0 +1,1 @@
+ALTER TABLE `user` ADD `halal_cert_number` text;
