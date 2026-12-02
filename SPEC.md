@@ -175,6 +175,11 @@ The actions for user and session resource defined below are the additinal ones.
 - `receipt`:
     - `read:me`: everyone can view their own finished order receipt
     - `read:partner`: for donorPartner to see their finished order receipt for their own listings
+- `review`:
+    - `browse`: everyone can read the reviews published under a listing and a partner's aggregate rating
+    - `create`: everyone can review their own reservation once it is `completed`, or `cancelled` by the partner, and their own distribution once it is `delivered` or `cancelled`, unless they own the listing themselves
+    - `read:me`: everyone can view reviews they submitted
+    - `read:partner`: for donorPartner to view every review on their listings
 - `location`:
     - `read:me`: only verifiedRecipient and donorPartner will have locations. they can view their own location
     - `update:me`: again, verifiedRecipient and donorPartner will have locations
@@ -328,6 +333,8 @@ One row per offer, covering both channels. `channel` discriminates discount from
 - `note` text
 - `imageKey` text notNull, the R2 object key of the single listing image under `STORAGE`
 - `convertedAt` integer timestamp, set when a discount listing converts to donation, else null
+- `ratingSum` integer notNull, default 0, the sum of every live review's `rating`, maintained by 2.3
+- `reviewCount` integer notNull, default 0, the number of live reviews, maintained by 2.3
 - `createdAt`, `updatedAt`, `deletedAt`
 - Index on `(status, channel, category)` for the browse query, index on `partnerId`
 
@@ -345,9 +352,11 @@ A reservation is self-service. The claimer, a consumer or a verifiedRecipient, p
 - `pickupBy` integer timestamp notNull, the deadline to pick up
 - `locationId` text notNull, references `location.id`, copied from the partner's location at creation so order history survives the partner moving or the location row changing later
 - `status` text notNull, enum `pending` | `confirmed` | `completed` | `cancelled` | `expired`, default `pending`. `pending` awaits payment or partner confirmation, `confirmed` awaits pickup
+- `cancelledById` text, references `user.id`, the party that cancelled, null until then and on every other status
 - `paymentId` text, references `payment.id`, null for donation claims
 - `pinId` text, references `pin.id`, set when the reservation is confirmed
 - `receiptId` text, references `receipt.id`, set when the reservation completes
+- `reviewId` text, references `review.id`, set when the consumer reviews the reservation
 - `pinAttempts` integer notNull, default 0, incremented per failed PIN validation, reset on success. Reaching `PIN_MAX_ATTEMPTS = 5` exported from the pin schema file sets `locked` on the pin row
 - `createdAt`, `updatedAt`, `deletedAt`
 - Indexes on `(consumerId, status)`, `(partnerId, status)` and `listingId`
@@ -419,6 +428,7 @@ A donation delivery opened by a partner and grabbed by a volunteer. It is an ent
 - `qty` integer notNull, default 1, the number of units this delivery carries. Creating the distribution holds exactly `qty` units of the listing and cancelling restores the same amount
 - `status` text notNull, enum `open` | `accepted` | `pickedup` | `delivered` | `cancelled`, default `open`
 - `acceptedAt`, `pickedUpAt`, `deliveredAt` integer timestamps, null until the matching transition
+- `reviewId` text, references `review.id`, set when the recipient reviews the distribution
 - `createdAt`, `deletedAt`
 - Indexes on `status`, `volunteerId`, `partnerId` and `recipientId`
 
@@ -504,6 +514,22 @@ Append only, immutable, never soft deleted.
 - The columns are declared in `src/db/schemas/user.ts` and registered through Better Auth's `user.additionalFields` so the session user object carries them
 - `role` on `user` holds the active role name from 1.2.1, granted through the KYC flow or the 1.5 admin role change
 
+#### 2.2.17 review
+
+One row per reviewed reservation or distribution, written by the party that received the order about the listing. A reservation is reviewed by its consumer, a distribution by its recipient. Both channels are reviewed the same way, discount and donation. Reviews are immutable in this version, with no update or delete, so a written review cannot be traded for a favour afterwards. The volunteer that carries a distribution is not a review target.
+
+- `id` text pk
+- `reservationId` text unique, references `reservation.id`, null for a distribution review
+- `distributionId` text unique, references `distribution.id`, null for a reservation review
+- Exactly one of `reservationId` and `distributionId` is set, enforced by a table check
+- `listingId` text notNull, references `listing.id`
+- `partnerId` text notNull, references `user.id`, denormalized from the listing for `read:partner`
+- `authorId` text notNull, references `user.id`, the reservation's consumer or the distribution's recipient, denormalized for `read:me`
+- `rating` integer notNull, a whole number from `1` to `5`
+- `comment` text, the rating message, nullable
+- `createdAt`, `deletedAt`
+- Indexes on `(listingId, createdAt)`, `(partnerId, createdAt)` and `(authorId, createdAt)`
+
 ### 2.3 Query Design
 
 - One file per table in `src/db/queries/`, mirroring `src/db/schemas/`. Service files in `api/` call these functions and never run drizzle operators inline
@@ -523,6 +549,8 @@ Append only, immutable, never soft deleted.
 - Expiry is lazy, there is no cron job. Whenever an endpoint reads or mutates a row past its deadline, the same batch performs the transition before responding. A reservation past `pickupBy` flips to `expired` and restores stock and quota, a listing past `safeUntil` flips to `expired`
 - Both `pending` and `confirmed` reservations expire this way. A confirmed reservation that nobody picked up by `pickupBy` releases its stock and quota and its pin stops validating, so `validate` on it returns `409`. A paid discount order is not auto-refunded, the payment row stays `completed` and the money is reconciled manually per 2.4.2
 - Every mutation endpoint, meaning every non-GET route, writes exactly one `auditlog` row. The row is appended inside the same `db.batch` as the mutation, so a rolled back mutation leaves no audit row behind. Query functions that mutate therefore take the audit entry as an argument and return it with the row. The audit insert is itself guarded with `WHERE changes() > 0`, so a conditional update that matched nothing records nothing
+- A review is written by one batch: insert the review, where the unique `reservationId` or `distributionId` is the race gate, set the matching `reviewId` on the reservation or distribution, increment the listing's `ratingSum` by the rating and `reviewCount` by one, and append the audit row. Reviews are never updated or deleted in this version, so the counters cannot drift; a future delete must subtract from both in the same batch
+- The partner rating summary is an aggregate over `review` filtered by `partnerId` and `deletedAt IS NULL`, with the `(partnerId, createdAt)` index serving the filter. It is not a column on `user` and nothing maintains it, so it cannot drift. The query returns the count and the rating sum, and the api layer divides them per 2.4.13
 - Stock decrements at creation for reservations on both channels and for distributions, and restores on cancel or expiry, always through the conditional updates above so two flows cannot oversell one listing
 - Pagination is limit/offset, default 20, max 50, with a paired count query in the same batch returning `total`
 - Reads spanning multiple tables for one endpoint run as one `db.batch` of selects, stitched in JS, never as N+1 loops
@@ -549,7 +577,7 @@ General rules:
 
 - `GET /listings`: browse active listings, any authenticated role
     - query: `channel`, `category`, `halal`, `allergens` (comma separated), `hygienist`, `q` (matches `name` and `title`), `sort` (`newest` default | `expiring`), `page`, `limit`
-    - `200`: `{ items, total, page, limit }`, each item carries `partner` (id, name, image) and `location` (lat, lng, address) so the client can rank near-me
+    - `200`: `{ items, total, page, limit }`, each item carries `partner` (id, name, image), `location` (lat, lng, address) so the client can rank near-me, and `ratingAvg` plus `reviewCount`
     - `401`: no valid session
 - `GET /listings/:id`: one listing, same shape as an item above. Active listings are visible to everyone, the owner also sees their non-active ones
     - `404`: missing, deleted, or a non-owner viewing an inactive listing
@@ -573,7 +601,8 @@ General rules:
     - `400` unsupported mime type
 - Implementation decisions:
     - Routes live in `src/api/listings.ts`. Browse and read routes need `discountlisting:browse` and `donationlisting:browse`. Partner routes need the partner's `create`, `update`, `close` and `convert` listing actions, which only `donorPartner` and `admin` hold
-    - Listing bodies are the row with ISO timestamps, `allergens` parsed into an array and an extra `imageUrl` resolved from `imageKey` per 2.3
+    - Listing bodies are the row with ISO timestamps, `allergens` parsed into an array, `ratingAvg` derived from `ratingSum` and `reviewCount`, and an extra `imageUrl` resolved from `imageKey` per 2.3
+    - `ratingAvg` is `ratingSum / reviewCount` rounded to one decimal, `null` when `reviewCount` is `0`. The two aggregate columns are read-only and are not in the `PATCH` editable set, so a body that sends them is rejected with `400` as an unknown field
     - Create validation: `remainingQty >= 1`, a discount listing requires `promoFormat`, `originalPrice` and `discountedPrice`, a donation listing rejects `promoFormat` and `discountedPrice`. Unknown fields are rejected with `400`. `PATCH` rejects unknown fields, an empty body, and a non-null `promoFormat` or `discountedPrice` on a donation listing with `400`
     - `PATCH`, `convert` and `close` return `404` on a missing listing before the ownership check
     - Supported image types are `image/jpeg`, `image/png` and `image/webp`. The key is `listings/<partnerId>/<uuid>.<ext>`
@@ -612,6 +641,7 @@ General rules:
     - A wrong pin returns `409 { "error", "attempts" }`. The attempt that reaches the cap returns `423`
     - `POST /reservations/:id/pin` overwrites the live pin row's hash in place, guarded by `locked = false`, keeping the one pin row per reservation of 2.2.4
     - `unlock` returns `404` on a missing reservation
+    - `cancel` stamps `cancelledById` with the caller's id in its batch. This is what 2.4.13 reads to distinguish a partner cancellation from one the consumer performed
     - Audit actions are `reservation.create` with metadata `{ channel }`, `reservation.cancel`, `reservation.pin`, `reservation.validate` with metadata `{ result: "wrong" | "completed" }`, and `reservation.unlock`, all with `resource: "reservation"`. A wrong pin attempt is audited too, since the attempt counter is a mutation
     - Lazy expiry runs on the touched reservation before every reservation route, and on the caller's reservations before the list routes
 
@@ -762,6 +792,34 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - Items are the row with ISO timestamps and `metadata` parsed back from its stored JSON text, `null` when absent
     - The route only reads, so it writes no audit row
 
+#### 2.4.13 reviews
+
+- `POST /reservations/:id/review`: the reservation's consumer, body `{ "rating", "comment"? }`
+    - allowed when the reservation is `completed`, or `cancelled` by the partner. A `cancelled` reservation the consumer cancelled themselves, a reservation whose consumer is the listing's partner, and every `pending`, `confirmed` or `expired` reservation, returns `409`
+    - `201`: the review
+    - `403` not the consumer, `404` missing reservation, `409` wrong status, self-review or already reviewed
+- `POST /distributions/:id/review`: the distribution's recipient, same body
+    - allowed when the distribution is `delivered` or `cancelled`. Every `open`, `accepted` or `pickedup` distribution returns `409`, as does one whose recipient is the distribution's partner. Cancel is partner-only per 2.4.6, so every `cancelled` distribution has no self-cancellation case
+    - `201`: the review
+    - `403` not the recipient, `404` missing distribution, `409` wrong status, self-review or already reviewed
+- `GET /listings/:id/reviews`: the reviews published under a listing from either flow, any authenticated role, newest first, paginated
+    - `404`: missing or soft deleted listing
+- `GET /reviews`: the caller's own reviews (`read:me`), newest first, paginated
+- `GET /reviews/partner`: the reviews on the partner's listings (`read:partner`), newest first, paginated
+- `GET /partners/:id/rating`: the partner's aggregate rating, any authenticated role, `{ "ratingAvg", "reviewCount" }`
+    - `404`: missing or soft deleted user, or a user who is not a `donorPartner`
+- Implementation decisions:
+    - Routes live in `src/api/reviews.ts`, queries in `src/db/queries/review.ts`
+    - `rating` is required, an integer from `1` to `5` with no decimals. `comment` is optional, non-empty when present and at most `1000` characters, stored as `null` when absent. Unknown fields are rejected with `400`
+    - `POST /reservations/:id/review` checks in this order: body `400`, missing or soft deleted reservation `404`, caller not the consumer `403`, status `409`, self-review `409`, existing `reviewId` `409`. A partner cancellation is one whose `cancelledById` equals the reservation's `partnerId`
+    - `POST /distributions/:id/review` checks in this order: body `400`, missing or soft deleted distribution `404`, caller not the recipient `403`, status `409`, self-review `409`, existing `reviewId` `409`
+    - Both creates are the 2.3 batch. The unique `reservationId` or `distributionId` is the race gate, so two concurrent submissions cannot both win
+    - Review bodies are the row with ISO timestamps plus `source`, which is `reservation` or `distribution` from the non-null id. `GET /listings/:id/reviews` items add `authorName` and `authorImage`. `GET /reviews` items add `listingTitle` and `orderCode`, which is `null` for a distribution review. `GET /reviews/partner` items add `listingTitle`, `orderCode`, `authorName` and `authorImage`
+    - `GET /listings/:id/reviews` keeps returning a listing's reviews after the listing leaves `active`, since they stay part of the partner's history
+    - `GET /partners/:id/rating` reads the live review rows by `partnerId` in one aggregate, `COUNT(*)` and `SUM(rating)`, per 2.3. `ratingAvg` is the sum divided by the count, rounded to one decimal, `null` when the count is `0`. A partner with no reviews returns `200` with `ratingAvg: null` and `reviewCount: 0`
+    - The audit action is `review.create` with `resource: "review"`, the review's id, and metadata `{ rating, source }`
+    - No lazy expiry applies to reviews
+
 ### 2.5 API Documentation
 
 The Flutter team is the only reader. The docs are an OpenAPI 3.1 document generated from the running app and rendered with Scalar. No client code is generated from it.
@@ -842,6 +900,7 @@ Every target below is first filtered through the fan-out rules of 2.6.3. Duplica
 - `reservation.created`, on `POST /reservations` after its create batch, to the listing's partner, data `{ reservationId, listingId }`. Both channels send it, a donation claim reads as the partner's donation being claimed
 - `reservation.cancelled`, on `POST /reservations/:id/cancel`, to the party that did not perform the cancel, data `{ reservationId }`
 - `reservation.completed`, on `POST /reservations/:id/validate` with the correct pin, to the consumer, data `{ reservationId }`
+- `review.created`, on either review create route after its batch, to the listing's partner. Data is `{ reviewId, listingId, reservationId }` for a reservation review and `{ reviewId, listingId, distributionId }` for a distribution review
 - `distribution.created`, on `POST /distributions`, to the recipient, data `{ distributionId }`
 - `distribution.accepted`, on `POST /distributions/:id/accept`, to the partner and the recipient, data `{ distributionId }`
 - `distribution.pickedup`, on `POST /distributions/:id/pickup`, to the partner and the recipient, data `{ distributionId }`
