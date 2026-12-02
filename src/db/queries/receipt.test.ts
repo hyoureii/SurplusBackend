@@ -318,6 +318,17 @@ describe("receipts", () => {
         });
         await receipt(partnerB, `DS-${crypto.randomUUID()}`, 9, new Date("2026-06-05T00:00:00Z"));
         await receipt(partnerB, `DN-${crypto.randomUUID()}`, 1, new Date("2026-06-05T00:00:00Z"));
+        const partnerDonateOnly = await seedBoardPartner(db);
+        await db.insert(distribution).values({
+            id: crypto.randomUUID(),
+            listingId: partnerDonateOnly.listingId,
+            partnerId: partnerDonateOnly.partnerId,
+            recipientId: consumerId,
+            qty: 6,
+            status: "delivered",
+            deliveredAt: new Date("2026-06-08T00:00:00Z"),
+            createdAt: NOW,
+        });
         await receipt(
             partnerB,
             `DS-${crypto.randomUUID()}`,
@@ -352,6 +363,14 @@ describe("receipts", () => {
             soldItems: 9,
             donatedItems: 1,
             totalItems: 10,
+        });
+        expect(byId.get(partnerDonateOnly.partnerId)).toEqual({
+            partnerId: partnerDonateOnly.partnerId,
+            name: partnerDonateOnly.partnerId,
+            imageUrl: null,
+            soldItems: 0,
+            donatedItems: 6,
+            totalItems: 6,
         });
         expect(byId.has(partnerGone.partnerId)).toBe(false);
         expect(rows[0]?.partnerId).toBe(partnerB.partnerId);

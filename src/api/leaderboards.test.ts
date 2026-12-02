@@ -167,6 +167,7 @@ describe("GET /leaderboards/partners", () => {
         const partnerA = await seedBoardPartner();
         const partnerB = await seedBoardPartner("https://storage.example.com/b.jpg");
         const partnerGone = await seedBoardPartner();
+        const partnerDonateOnly = await seedBoardPartner();
         const consumerId = await seedBoardUser("verifiedRecipient");
         const receipt = (
             partner: { partnerId: string; listingId: string; locationId: string },
@@ -196,6 +197,15 @@ describe("GET /leaderboards/partners", () => {
         });
         await receipt(partnerB, `DS-${crypto.randomUUID()}`, 10, IN_MONTH);
         await receipt(partnerGone, `DS-${crypto.randomUUID()}`, 100, IN_MONTH);
+        await seedDistributionRow({
+            listingId: partnerDonateOnly.listingId,
+            partnerId: partnerDonateOnly.partnerId,
+            recipientId: consumerId,
+            volunteerId: null,
+            qty: 6,
+            status: "delivered",
+            deliveredAt: IN_MONTH,
+        });
         await receipt(partnerA, `DS-${crypto.randomUUID()}`, 50, PREV_MONTH);
         await receipt(partnerB, `DN-${crypto.randomUUID()}`, 50, NEXT_MONTH);
         await testDb()
@@ -225,6 +235,15 @@ describe("GET /leaderboards/partners", () => {
             soldItems: 4,
             donatedItems: 5,
             totalItems: 9,
+        });
+        expect(byId.get(partnerDonateOnly.partnerId)).toEqual({
+            rank: 3,
+            partnerId: partnerDonateOnly.partnerId,
+            name: partnerDonateOnly.partnerId,
+            imageUrl: null,
+            soldItems: 0,
+            donatedItems: 6,
+            totalItems: 6,
         });
         expect(byId.has(partnerGone.partnerId)).toBe(false);
     });

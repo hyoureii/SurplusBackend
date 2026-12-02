@@ -149,35 +149,57 @@ export async function summarizePartnerLeaderboard(
         db
             .select({
                 partnerId: distribution.partnerId,
+                name: user.name,
+                imageUrl: user.image,
                 deliveredDonations: sql<number>`COALESCE(SUM(${distribution.qty}), 0)`,
             })
             .from(distribution)
+            .innerJoin(user, eq(distribution.partnerId, user.id))
             .where(
                 and(
                     eq(distribution.status, "delivered"),
                     isNull(distribution.deletedAt),
                     gte(distribution.deliveredAt, window.start),
                     lt(distribution.deliveredAt, window.end),
+                    isNull(user.deletedAt),
                 ),
             )
             .groupBy(distribution.partnerId),
     ]);
-    const deliveredByPartner = new Map(
-        deliveredRows.map((row) => [row.partnerId, row.deliveredDonations]),
-    );
-    return receiptRows
-        .map((row) => {
-            const donatedItems =
-                row.donatedReceiptItems + (deliveredByPartner.get(row.partnerId) ?? 0);
-            return {
-                partnerId: row.partnerId,
+    const merged = new Map<
+        string,
+        { name: string; imageUrl: string | null; soldItems: number; donatedItems: number }
+    >();
+    for (const row of receiptRows) {
+        merged.set(row.partnerId, {
+            name: row.name,
+            imageUrl: row.imageUrl,
+            soldItems: row.soldItems,
+            donatedItems: row.donatedReceiptItems,
+        });
+    }
+    for (const row of deliveredRows) {
+        const existing = merged.get(row.partnerId);
+        if (existing) {
+            existing.donatedItems += row.deliveredDonations;
+        } else {
+            merged.set(row.partnerId, {
                 name: row.name,
                 imageUrl: row.imageUrl,
-                soldItems: row.soldItems,
-                donatedItems,
-                totalItems: row.soldItems + donatedItems,
-            };
-        })
+                soldItems: 0,
+                donatedItems: row.deliveredDonations,
+            });
+        }
+    }
+    return [...merged]
+        .map(([partnerId, totals]) => ({
+            partnerId,
+            name: totals.name,
+            imageUrl: totals.imageUrl,
+            soldItems: totals.soldItems,
+            donatedItems: totals.donatedItems,
+            totalItems: totals.soldItems + totals.donatedItems,
+        }))
         .sort(
             (a, b) =>
                 b.totalItems - a.totalItems ||
