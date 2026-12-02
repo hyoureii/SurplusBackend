@@ -162,6 +162,11 @@ The actions for user and session resource defined below are the additinal ones.
     - `allocate`: apply to donations, only donorPartner that own the listing can allocate their listing to be sent by the volunteer
     - `convert`: apply to discount listings, only donorPartner that own the listing can convert discount to donation
     - `claim`: apply to donation listings, only verifiedRecipient can claim
+- `listingtemplate`:
+    - `list:me`: only donorPartner can view their own saved templates
+    - `create`: only donorPartner can save a template
+    - `update`: only donorPartner that own the template can update
+    - `delete:me`: only donorPartner that own the template can delete
 - `reservation`:
     - `read:me`: everyone can view their own reservation/order
     - `read:partner`: for donorPartner to see incoming order for their own listings
@@ -230,6 +235,7 @@ The actions for user and session resource defined below are the additinal ones.
 - Better Auth's built-in rate limiter is disabled with `rateLimit: { enabled: false }`. Rate limiting is a Cloudflare WAF rate limiting rule per 3.6, configured in the dashboard with no code
 - Only `user` is soft deleted among the Better Auth tables. It gains a nullable `deletedAt`. `session`, `account` and `verification` keep Better Auth's hard deletes, and the `session.userId` cascade stays since user rows are never hard deleted
 - `softDeleteUser` sets `deletedAt` and hard deletes the user's sessions in one batch. A `session.create.before` database hook refuses new sessions for soft deleted users, so sign-in fails with `401`. User reads and partner joins filter `user.deletedAt IS NULL`
+- `listingtemplate` is a resource of its own, separate from `discountlisting` and `donationlisting`. A template is a saved draft, not a listing, so it carries `list:me`, `create`, `update` and `delete:me`, and only `donorPartner` holds them. Posting from a template still needs the listing `create` action
 
 ### 1.3 Auth Gates
 
@@ -306,7 +312,7 @@ Admin-only routes over the `user` table. They use the default `user:list` and `u
 - Money is IDR integers per 0.3.1
 - `lat` and `lng` are `real` columns
 - Foreign keys are declared with `.references()` but never cascade. Deletions happen through `deletedAt`, never through `DELETE`
-- Tables that mutate after creation (`listing`, `reservation`, `payment`, `kyc`, `donationquota`, `notificationpreference`) also carry `updatedAt`
+- Tables that mutate after creation (`listing`, `listingtemplate`, `reservation`, `payment`, `kyc`, `donationquota`, `notificationpreference`) also carry `updatedAt`
 
 ### 2.2 DB Schemas
 
@@ -337,6 +343,7 @@ One row per offer, covering both channels. `channel` discriminates discount from
 - `reviewCount` integer notNull, default 0, the number of live reviews, maintained by 2.3
 - `createdAt`, `updatedAt`, `deletedAt`
 - Index on `(status, channel, category)` for the browse query, index on `partnerId`
+- A listing can be prefilled from a 2.2.18 template, but the row stores no template reference. It is an independent copy
 
 #### 2.2.2 reservation
 
@@ -529,6 +536,32 @@ One row per reviewed reservation or distribution, written by the party that rece
 - `comment` text, the rating message, nullable
 - `createdAt`, `deletedAt`
 - Indexes on `(listingId, createdAt)`, `(partnerId, createdAt)` and `(authorId, createdAt)`
+
+#### 2.2.18 listingtemplate
+
+A saved draft for posting a new listing. It holds every reusable listing field, so the partner only fills `remainingQty` and `safeUntil` at post time. It is private to the partner who saved it and is never shared.
+
+- `id` text pk
+- `partnerId` text notNull, references `user.id`
+- `name` text notNull, the product name
+- `title` text notNull, the listing headline, also the label in the partner's template list
+- `description` text notNull
+- `channel` text notNull, enum `discount` | `donation`
+- `promoFormat` text, enum `flashsale` | `surprisebag`, required for discount rows, null for donation rows
+- `originalPrice` integer, IDR, required for discount rows
+- `discountedPrice` integer, IDR, required for discount rows, null for donation rows
+- `halal` text notNull, enum `certified` | `friendly` | `nonhalal`
+- `category` text notNull, enum `prepared` | `raw` | `bakery` | `beverages`
+- `allergens` text notNull, JSON array of `peanut` | `dairy` | `seafood` | `egg` | `gluten` | `soy`
+- `hygienist` integer boolean notNull
+- `note` text
+- `imageKey` text notNull, the R2 object key of the saved image under `STORAGE`, reused by each listing posted from the template
+- `createdAt`, `updatedAt`, `deletedAt`
+- Index on `(partnerId, createdAt)` for the template list
+- No unique constraint on `(partnerId, title)`. A partner can save two templates with the same title for different channels or prices
+- Reuses the enums exported by `src/db/schemas/listing.ts` rather than redeclaring them
+- Deliberately omits `remainingQty`, `safeUntil`, `status`, `convertedAt`, `ratingSum` and `reviewCount`, which are per posting or listing state
+- `channel` is fixed at creation. A partner who wants the other channel saves a second template
 
 ### 2.3 Query Design
 
@@ -820,6 +853,36 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - The audit action is `review.create` with `resource: "review"`, the review's id, and metadata `{ rating, source }`
     - No lazy expiry applies to reviews
 
+#### 2.4.14 listing templates
+
+- `GET /listing-templates`: the caller's own templates, newest first, paginated per 2.4
+    - query: `channel` optional, filtering to that channel
+    - `200`: `{ items, total, page, limit }`, each item carrying the template fields with `imageUrl` resolved per 2.3
+    - `403`: not a donorPartner
+- `POST /listing-templates`: donorPartner only
+    - body: `name`, `title`, `description`, `channel`, `promoFormat` (discount only), `originalPrice` and `discountedPrice` (discount only), `halal`, `category`, `allergens`, `hygienist`, `note`, `imageKey`
+    - does not require a registered location. Only `POST /listings` does per 2.4.1
+    - `201` with the created template, `400` validation, `403` not a partner
+- `PATCH /listing-templates/:id`: the owning partner only
+    - editable: `name`, `title`, `description`, `promoFormat`, `originalPrice`, `discountedPrice`, `halal`, `category`, `allergens`, `hygienist`, `note`, `imageKey`
+    - `channel` is not editable, so a body that sends it is `400` as an unknown field. A partner who wants the other channel saves a new template
+    - `200` with the updated template, `400` validation including an empty body, `403` not the owner, `404` missing or soft deleted
+- `DELETE /listing-templates/:id`: the owning partner only
+    - soft deletes the template and returns `200` with the deleted row
+    - `403` not the owner, `404` missing or already deleted
+- Implementation decisions:
+    - Routes live in `src/api/listingtemplates.ts`, queries in `src/db/queries/listingtemplate.ts` and the table in `src/db/schemas/listingtemplate.ts`. The OpenAPI tag is `listingtemplates`
+    - All four routes need the `listingtemplate` actions of 1.2.2, which only `donorPartner` and `admin` hold. Ownership still decides `update` and `delete:me`
+    - Template bodies are the row with ISO timestamps, `allergens` parsed into an array and an extra `imageUrl` resolved from `imageKey` per 2.3
+    - Create validation mirrors the `POST /listings` rules of 2.4.1 minus `remainingQty` and `safeUntil`: `name`, `title` and `description` non-empty, `imageKey` non-empty, a discount template requires `promoFormat`, `originalPrice` and `discountedPrice`, a donation template rejects `promoFormat` and `discountedPrice`, and unknown fields are rejected with `400`
+    - `PATCH` rejects unknown fields, an empty body, a `channel` field, and an empty `name`, `title`, `description` or `imageKey`. It then checks the merged row against the stored channel: a discount template must keep `promoFormat`, `originalPrice` and `discountedPrice`, and a donation template must keep `promoFormat` and `discountedPrice` null. A body that breaks either rule returns `400`
+    - `PATCH` and `DELETE` return `404` on a missing or soft deleted template before the ownership check, then `403`
+    - `imageKey` is the same key minted by `POST /listings/images/presign` per 2.4.1. Templates add no presign route
+    - Posting from a template is client-side. The client reads a template from the list, fills `remainingQty` and `safeUntil`, and sends the body to `POST /listings`. No listing row stores a `templateId`, and deleting a template never touches a listing already posted from it
+    - The list route returns full rows, so there is no `GET /listing-templates/:id`
+    - Audit actions are `listingtemplate.create`, `listingtemplate.update` and `listingtemplate.delete`, all with `resource: "listingtemplate"`, the template's id and metadata `{ channel }`
+    - No lazy expiry applies, since a template has no `safeUntil`. Templates send no push notification
+
 ### 2.5 API Documentation
 
 The Flutter team is the only reader. The docs are an OpenAPI 3.1 document generated from the running app and rendered with Scalar. No client code is generated from it.
@@ -913,6 +976,7 @@ Excluded on purpose:
 - Lazy expiry per 2.3 fires inside whatever request happens to touch the expired row, so its transition belongs to no event and sends no push
 - Nearby listing pushes over `lastKnownLat` and `lastKnownLng` stay out of this version. The columns and the `update:loc` action of 1.2.2 stay as they are and serve this future version
 - Wrong pin attempts, presigns, and preference or last-known-location updates send nothing
+- Template create, update and delete send nothing. A template is a draft, and `listing.created` above is still the only event a posted listing emits
 
 #### 2.6.3 Fan-out and failure rules
 

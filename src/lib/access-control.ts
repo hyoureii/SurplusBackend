@@ -6,6 +6,7 @@ export const accessControl = createAccessControl({
     session: [...defaultStatements.session, "revoke:me"],
     discountlisting: ["browse", "create", "update", "close", "convert"],
     donationlisting: ["browse", "create", "update", "close", "allocate", "claim"],
+    listingtemplate: ["list:me", "create", "update", "delete:me"],
     reservation: [
         "read:me",
         "read:partner",
@@ -58,6 +59,7 @@ export const roles = {
         session: ["revoke:me"],
         discountlisting: ["browse", "create", "update", "close", "convert"],
         donationlisting: ["browse", "create", "update", "close", "allocate"],
+        listingtemplate: ["list:me", "create", "update", "delete:me"],
         reservation: ["read:me", "read:partner", "create:discount", "cancel", "validate"],
         pin: ["validate"],
         receipt: ["read:me", "read:partner"],

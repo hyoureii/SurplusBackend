@@ -12,6 +12,7 @@ import { donationQuotaRoutes } from "@/api/donationquota";
 import { favoriteRoutes } from "@/api/favorites";
 import { kycRoutes } from "@/api/kyc";
 import { listingRoutes } from "@/api/listings";
+import { listingtemplateRoutes } from "@/api/listingtemplates";
 import { locationRoutes } from "@/api/locations";
 import { notificationRoutes } from "@/api/notifications";
 import { defaultValidationErrorResponse, documentation } from "@/api/openapi";
@@ -28,6 +29,7 @@ const app = new Hono<{ Bindings: CloudflareBindings }>();
 
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", listingRoutes);
+app.route("/api/v1", listingtemplateRoutes);
 app.route("/api/v1", reservationRoutes);
 app.route("/api/v1", reviewRoutes);
 app.route("/api/v1", userRoutes);

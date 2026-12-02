@@ -7,6 +7,7 @@ import { favorite } from "./favorite";
 import { kyc } from "./kyc";
 import { kycdocument } from "./kycdocument";
 import { listing } from "./listing";
+import { listingtemplate } from "./listingtemplate";
 import { location } from "./location";
 import { notificationdevice } from "./notificationdevice";
 import { notificationpreference } from "./notificationpreference";
@@ -29,6 +30,7 @@ export const relations = defineRelations(
         kyc,
         kycdocument,
         listing,
+        listingtemplate,
         location,
         notificationdevice,
         notificationpreference,
@@ -44,6 +46,9 @@ export const relations = defineRelations(
     (r) => ({
         listing: {
             partner: r.one.user({ from: r.listing.partnerId, to: r.user.id }),
+        },
+        listingtemplate: {
+            partner: r.one.user({ from: r.listingtemplate.partnerId, to: r.user.id }),
         },
         reservation: {
             listing: r.one.listing({ from: r.reservation.listingId, to: r.listing.id }),
