@@ -44,7 +44,7 @@
                 "R2_ACCOUNT_ID": "41164a4619541f3be62db6688acecb23",
                 "STORAGE_BUCKET_NAME": "surplus-storage-staging",
                 "KYC_STORAGE_BUCKET_NAME": "surplus-kyc-staging",
-                "STORAGE_PUBLIC_BASE_URL": "https://staging-surplus-storage.hyourei.com"
+                "STORAGE_PUBLIC_BASE_URL": "https://surplus-storage-staging.hyourei.com"
             },
             "d1_databases": [
                 {
