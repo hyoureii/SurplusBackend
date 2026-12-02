@@ -518,6 +518,7 @@ Append only, immutable, never soft deleted.
 #### 2.2.16 user extension
 
 - `user` gains `lastKnownLat` real, `lastKnownLng` real and `lastKnownAt` integer timestamp, all nullable, for the `update:loc` notification action
+- `user` gains `halalCertNumber` text, nullable, the partner's halal certificate number per 2.4.15. Only a `donorPartner` sets it, and only they see it
 - The columns are declared in `src/db/schemas/user.ts` and registered through Better Auth's `user.additionalFields` so the session user object carries them
 - `role` on `user` holds the active role name from 1.2.1, granted through the KYC flow or the 1.5 admin role change
 
@@ -882,6 +883,20 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - The list route returns full rows, so there is no `GET /listing-templates/:id`
     - Audit actions are `listingtemplate.create`, `listingtemplate.update` and `listingtemplate.delete`, all with `resource: "listingtemplate"`, the template's id and metadata `{ channel }`
     - No lazy expiry applies, since a template has no `safeUntil`. Templates send no push notification
+
+#### 2.4.15 halal certificate
+
+- `PUT /me/halal-certificate`: the partner's own halal certificate number (`update:me`)
+    - body: `{ "number" }`, a non-empty trimmed string of at most 64 characters, or `null` to clear it
+    - `200`: `{ "halalCertNumber" }` with the stored value
+    - `400`: validation, including an absent `number`
+    - `403`: not a donorPartner
+- Implementation decisions:
+    - The route lives in `src/api/partners.ts` with the OpenAPI tag `partners`. It needs the `user` action `update:me` and the handler returns `403` unless the session role is `donorPartner`, per 1.3
+    - The number is free-form this version. Nothing verifies it against BPJPH or any registry, and no KYC document is required for it. Only the length cap and the non-empty rule above apply
+    - `GET /me` returns the number to the caller, since the session user carries the `additionalFields` columns of 2.2.16. No other endpoint exposes it. The browse item's `partner` object stays `(id, name, image)` per 2.4.1
+    - The body is the whole state, so a string sets the number and `null` clears it. There is no separate delete route
+    - The audit action is `user.halalCertificate.update` with `resource: "user"`, the caller's id as `resourceId` and metadata `{ previous }`, the previous value or null
 
 ### 2.5 API Documentation
 
