@@ -63,6 +63,8 @@ const browseSelection = {
     note: listing.note,
     imageKey: listing.imageKey,
     convertedAt: listing.convertedAt,
+    ratingSum: listing.ratingSum,
+    reviewCount: listing.reviewCount,
     createdAt: listing.createdAt,
     partnerName: sql<string>`${user.name}`.as("partner_name"),
     partnerImage: user.image,
@@ -91,6 +93,8 @@ export type BrowseListing = {
     note: string | null;
     imageKey: string;
     convertedAt: Date | null;
+    ratingSum: number;
+    reviewCount: number;
     createdAt: Date;
     partnerName: string;
     partnerImage: string | null;

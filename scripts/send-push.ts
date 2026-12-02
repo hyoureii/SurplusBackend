@@ -24,6 +24,12 @@ const sampleEvents: Record<PushEvent["type"], PushEvent> = {
         type: "reservation.completed",
         reservationId: "sample-reservation",
     },
+    "review.created": {
+        type: "review.created",
+        reviewId: "sample-review",
+        listingId: "sample-listing",
+        reservationId: "sample-reservation",
+    },
     "distribution.created": {
         type: "distribution.created",
         distributionId: "sample-distribution",

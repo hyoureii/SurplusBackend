@@ -42,9 +42,11 @@ const validateSchema = z.strictObject({ pin: z.string().regex(/^\d{6}$/) });
 
 const reservationRowSchema = reservationInsertSchema.extend({
     status: reservationStatus,
+    cancelledById: z.string().nullable(),
     paymentId: z.string().nullable(),
     pinId: z.string().nullable(),
     receiptId: z.string().nullable(),
+    reviewId: z.string().nullable(),
     pinAttempts: z.number().int(),
     pickupBy: z.iso.datetime(),
     createdAt: z.iso.datetime(),
@@ -266,6 +268,7 @@ reservationRoutes.post(
         const cancelled = await cancelReservation(
             db,
             id,
+            c.var.user.id,
             now,
             reservationAudit(c.var.user.id, "reservation.cancel"),
         );

@@ -17,6 +17,13 @@ export type PushEvent =
       }
     | { type: "reservation.cancelled"; reservationId: string }
     | { type: "reservation.completed"; reservationId: string }
+    | {
+          type: "review.created";
+          reviewId: string;
+          listingId: string;
+          reservationId?: string;
+          distributionId?: string;
+      }
     | { type: "distribution.created"; distributionId: string }
     | { type: "distribution.accepted"; distributionId: string }
     | { type: "distribution.pickedup"; distributionId: string }
@@ -53,6 +60,10 @@ const eventCopy: Record<PushEvent["type"], { title: string; body: string }> = {
     "reservation.completed": {
         title: "Pesanan Selesai",
         body: "Selamat menikmati makanan anda.",
+    },
+    "review.created": {
+        title: "Ulasan Baru",
+        body: "Ulasan baru telah ditulis pada produk anda.",
     },
     "distribution.created": {
         title: "Distribusi Baru",
@@ -266,6 +277,15 @@ function eventData(event: PushEvent): Record<string, string> {
                 type: event.type,
                 reservationId: event.reservationId,
                 listingId: event.listingId,
+            };
+        case "review.created":
+            return {
+                type: event.type,
+                reviewId: event.reviewId,
+                listingId: event.listingId,
+                ...(event.reservationId
+                    ? { reservationId: event.reservationId }
+                    : { distributionId: event.distributionId ?? "" }),
             };
         case "distribution.created":
         case "distribution.accepted":

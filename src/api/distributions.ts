@@ -39,6 +39,7 @@ const distributionSchema = distributionInsertSchema
         acceptedAt: z.iso.datetime().nullable(),
         pickedUpAt: z.iso.datetime().nullable(),
         deliveredAt: z.iso.datetime().nullable(),
+        reviewId: z.string().nullable(),
         createdAt: z.iso.datetime(),
     })
     .meta({ ref: "Distribution" });

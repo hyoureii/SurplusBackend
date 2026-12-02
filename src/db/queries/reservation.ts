@@ -303,6 +303,7 @@ export async function createDonationReservation(
 export async function cancelReservation(
     db: Database,
     reservationId: string,
+    cancelledById: string,
     now: Date,
     audit: AuditEntry,
 ): Promise<Reservation | null> {
@@ -339,7 +340,7 @@ export async function cancelReservation(
         invalidatePinStatement(db, reservationId, now, activeGuard),
         db
             .update(reservation)
-            .set({ status: "cancelled", updatedAt: now })
+            .set({ status: "cancelled", cancelledById, updatedAt: now })
             .where(
                 and(
                     eq(reservation.id, reservationId),

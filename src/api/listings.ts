@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { describeRoute, validator } from "hono-openapi";
 import { z } from "zod";
 import { errorResponses, jsonResponse, paginated } from "@/api/openapi";
-import { pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
+import { averageRating, pageQuerySchema, serializeRow, validationHook } from "@/api/shared";
 import { createDb } from "@/db/db";
 import { createAuditLogEntry } from "@/db/queries/auditlog";
 import { listPartnerFavoriters } from "@/db/queries/favorite";
@@ -140,6 +140,7 @@ const listingSchema = listingInsertSchema
         allergens: z.array(listingAllergen),
         note: z.string().nullable(),
         imageUrl: z.string().nullable(),
+        ratingAvg: z.number().nullable(),
         safeUntil: z.iso.datetime(),
         convertedAt: z.iso.datetime().nullable(),
         createdAt: z.iso.datetime(),
@@ -163,6 +164,7 @@ function listingBody(env: Env, row: Listing) {
         ...serializeRow(row),
         allergens: JSON.parse(row.allergens) as string[],
         imageUrl: publicUrl(env, row.imageKey),
+        ratingAvg: averageRating(row.ratingSum, row.reviewCount),
     };
 }
 
@@ -172,6 +174,7 @@ function browseListingBody(env: Env, row: BrowseListing) {
         ...serializeRow(rest),
         allergens: JSON.parse(rest.allergens) as string[],
         imageUrl: publicUrl(env, rest.imageKey),
+        ratingAvg: averageRating(rest.ratingSum, rest.reviewCount),
         partner: { id: rest.partnerId, name: partnerName, image: partnerImage },
         location: { lat: locationLat, lng: locationLng, address: locationAddress },
     };

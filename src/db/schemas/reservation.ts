@@ -5,6 +5,7 @@ import { location } from "./location";
 import { payment } from "./payment";
 import { pin } from "./pin";
 import { receipt } from "./receipt";
+import { review } from "./review";
 import { user } from "./user";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
@@ -37,9 +38,11 @@ export const reservation = sqliteTable(
             .notNull()
             .references(() => location.id),
         status: text("status").notNull().default("pending"),
+        cancelledById: text("cancelled_by_id").references(() => user.id),
         paymentId: text("payment_id").references((): AnySQLiteColumn => payment.id),
         pinId: text("pin_id").references((): AnySQLiteColumn => pin.id),
         receiptId: text("receipt_id").references((): AnySQLiteColumn => receipt.id),
+        reviewId: text("review_id").references((): AnySQLiteColumn => review.id),
         pinAttempts: integer("pin_attempts").notNull().default(0),
         createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
         updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
@@ -63,9 +66,11 @@ export const reservationInsertSchema = z.object({
     pickupBy: z.date(),
     locationId: z.string(),
     status: reservationStatus.default("pending"),
+    cancelledById: z.string().nullish(),
     paymentId: z.string().nullish(),
     pinId: z.string().nullish(),
     receiptId: z.string().nullish(),
+    reviewId: z.string().nullish(),
     pinAttempts: z.number().int().default(0),
     createdAt: z.date(),
     updatedAt: z.date(),

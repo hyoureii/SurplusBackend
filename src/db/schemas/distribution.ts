@@ -1,7 +1,9 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import { listing } from "./listing";
+import { review } from "./review";
 import { user } from "./user";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 export const distributionStatus = z.enum([
     "open",
@@ -30,6 +32,7 @@ export const distribution = sqliteTable(
         acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
         pickedUpAt: integer("picked_up_at", { mode: "timestamp_ms" }),
         deliveredAt: integer("delivered_at", { mode: "timestamp_ms" }),
+        reviewId: text("review_id").references((): AnySQLiteColumn => review.id),
         createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
         deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
     },
@@ -52,6 +55,7 @@ export const distributionInsertSchema = z.object({
     acceptedAt: z.date().nullish(),
     pickedUpAt: z.date().nullish(),
     deliveredAt: z.date().nullish(),
+    reviewId: z.string().nullish(),
     createdAt: z.date(),
     deletedAt: z.date().nullish(),
 });

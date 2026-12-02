@@ -338,6 +338,7 @@ describe("cancelReservation", () => {
         const cancelled = await cancelReservation(
             db,
             created.id,
+            created.consumerId,
             NOW,
             audit(created.consumerId, "reservation.cancel"),
         );
@@ -351,6 +352,7 @@ describe("cancelReservation", () => {
             await cancelReservation(
                 db,
                 created.id,
+                created.consumerId,
                 NOW,
                 audit(created.consumerId, "reservation.cancel"),
             ),
@@ -381,10 +383,12 @@ describe("cancelReservation", () => {
         const cancelled = await cancelReservation(
             db,
             created.id,
+            created.consumerId,
             NOW,
             audit(created.consumerId, "reservation.cancel"),
         );
         expect(cancelled?.status).toBe("cancelled");
+        expect(cancelled?.cancelledById).toBe(created.consumerId);
         expect(await readListingQty(db, listingId)).toBe(5);
     });
 });

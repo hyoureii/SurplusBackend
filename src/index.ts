@@ -18,6 +18,7 @@ import { defaultValidationErrorResponse, documentation } from "@/api/openapi";
 import { paymentRoutes } from "@/api/payments";
 import { receiptRoutes } from "@/api/receipts";
 import { reservationRoutes } from "@/api/reservations";
+import { reviewRoutes } from "@/api/reviews";
 import { userRoutes } from "@/api/users";
 import { parseEnv } from "@/lib/env";
 
@@ -28,6 +29,7 @@ const app = new Hono<{ Bindings: CloudflareBindings }>();
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", listingRoutes);
 app.route("/api/v1", reservationRoutes);
+app.route("/api/v1", reviewRoutes);
 app.route("/api/v1", userRoutes);
 app.route("/api/v1", paymentRoutes);
 app.route("/api/v1", receiptRoutes);

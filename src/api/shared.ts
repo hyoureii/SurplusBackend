@@ -50,3 +50,10 @@ export function serializeRow<T extends object>(row: T): Serialized<T> {
         ]),
     ) as Serialized<T>;
 }
+
+export function averageRating(ratingSum: number, reviewCount: number): number | null {
+    if (reviewCount === 0) {
+        return null;
+    }
+    return Math.round((ratingSum / reviewCount) * 10) / 10;
+}

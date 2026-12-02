@@ -14,6 +14,7 @@ import { payment } from "./payment";
 import { pin } from "./pin";
 import { receipt } from "./receipt";
 import { reservation } from "./reservation";
+import { review } from "./review";
 import { session } from "./session";
 import { user } from "./user";
 import { verification } from "./verification";
@@ -35,6 +36,7 @@ export const relations = defineRelations(
         pin,
         receipt,
         reservation,
+        review,
         session,
         user,
         verification,
@@ -51,6 +53,7 @@ export const relations = defineRelations(
             payment: r.one.payment({ from: r.reservation.paymentId, to: r.payment.id }),
             pin: r.one.pin({ from: r.reservation.pinId, to: r.pin.id }),
             receipt: r.one.receipt({ from: r.reservation.receiptId, to: r.receipt.id }),
+            review: r.one.review({ from: r.reservation.reviewId, to: r.review.id }),
         },
         payment: {
             reservation: r.one.reservation({ from: r.payment.reservationId, to: r.reservation.id }),
@@ -71,6 +74,7 @@ export const relations = defineRelations(
             partner: r.one.user({ from: r.distribution.partnerId, to: r.user.id }),
             recipient: r.one.user({ from: r.distribution.recipientId, to: r.user.id }),
             volunteer: r.one.user({ from: r.distribution.volunteerId, to: r.user.id }),
+            review: r.one.review({ from: r.distribution.reviewId, to: r.review.id }),
         },
         kyc: {
             user: r.one.user({ from: r.kyc.userId, to: r.user.id }),
@@ -94,6 +98,19 @@ export const relations = defineRelations(
         },
         auditlog: {
             actor: r.one.user({ from: r.auditlog.actorId, to: r.user.id }),
+        },
+        review: {
+            reservation: r.one.reservation({
+                from: r.review.reservationId,
+                to: r.reservation.id,
+            }),
+            distribution: r.one.distribution({
+                from: r.review.distributionId,
+                to: r.distribution.id,
+            }),
+            listing: r.one.listing({ from: r.review.listingId, to: r.listing.id }),
+            partner: r.one.user({ from: r.review.partnerId, to: r.user.id }),
+            author: r.one.user({ from: r.review.authorId, to: r.user.id }),
         },
     }),
 );
