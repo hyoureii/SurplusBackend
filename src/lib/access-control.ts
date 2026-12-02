@@ -36,6 +36,7 @@ export const accessControl = createAccessControl({
     favorite: ["list:me", "create", "delete:me"],
     notification: ["register", "unregister", "read:me", "update:me", "update:loc"],
     csrreport: ["export", "read:me"],
+    leaderboard: ["browse"],
     audit: ["read"],
 });
 
@@ -53,6 +54,7 @@ export const roles = {
         kycdocument: ["upload", "read:me"],
         favorite: ["list:me", "create", "delete:me"],
         notification: ["register", "unregister", "read:me", "update:me", "update:loc"],
+        leaderboard: ["browse"],
     }),
     donorPartner: accessControl.newRole({
         user: ["read:me", "update:me"],
@@ -71,6 +73,7 @@ export const roles = {
         favorite: ["list:me", "create", "delete:me"],
         notification: ["register", "unregister", "read:me", "update:me", "update:loc"],
         csrreport: ["export", "read:me"],
+        leaderboard: ["browse"],
     }),
     verifiedRecipient: accessControl.newRole({
         user: ["read:me", "update:me"],
@@ -87,6 +90,7 @@ export const roles = {
         donationquota: ["read:me", "consume", "refund"],
         favorite: ["list:me", "create", "delete:me"],
         notification: ["register", "unregister", "read:me", "update:me", "update:loc"],
+        leaderboard: ["browse"],
     }),
     volunteer: accessControl.newRole({
         user: ["read:me", "update:me"],
@@ -102,6 +106,7 @@ export const roles = {
         kycdocument: ["upload", "read:me"],
         favorite: ["list:me", "create", "delete:me"],
         notification: ["register", "unregister", "read:me", "update:me", "update:loc"],
+        leaderboard: ["browse"],
     }),
     admin: accessControl.newRole(accessControl.statements),
 };
