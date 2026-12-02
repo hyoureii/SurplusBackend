@@ -221,6 +221,8 @@ The actions for user and session resource defined below are the additinal ones.
 - `csrreport`:
     - `export`: only donorPartner can export CSR report of their business
     - `read:me`: only donorPartner can view CSR report of their business
+- `leaderboard`:
+    - `browse`: everyone can view the three leaderboards of 2.4.16
 - `audit`:
     - `read`: only admin can read audit logs
 
@@ -401,6 +403,7 @@ One row per reservation, reused when a new session is created after a previous o
 - `totalAmount` integer notNull, IDR
 - `issuedAt` integer timestamp notNull
 - `createdAt`, `deletedAt`
+- Indexes on `partnerId` and `consumerId`, serving the 2.4.16 leaderboard aggregates and the `read:me` and `read:partner` receipt lists
 
 #### 2.2.6 ordersequence
 
@@ -897,6 +900,27 @@ The gateway is Xendit, using the current Payments API v3 **Payment Session** pro
     - `GET /me` returns the number to the caller, since the session user carries the `additionalFields` columns of 2.2.16. No other endpoint exposes it. The browse item's `partner` object stays `(id, name, image)` per 2.4.1
     - The body is the whole state, so a string sets the number and `null` clears it. There is no separate delete route
     - The audit action is `user.halalCertificate.update` with `resource: "user"`, the caller's id as `resourceId` and metadata `{ previous }`, the previous value or null
+
+#### 2.4.16 leaderboards
+
+Three read-only boards, one per role, ranked by items moved. Every board covers the current UTC month only and resets to empty at each month start. The window is `[firstDayOfMonth, firstDayOfNextMonth)` computed in JS from the current time, matched against the receipt's `issuedAt` and the distribution's `deliveredAt`, the same bound handling 2.4.11 applies to its `to`. There are no query params.
+
+- `GET /leaderboards/partners`: the top 50 donorPartners of the current UTC month by items moved (`leaderboard:browse`)
+    - items moved is sold plus donated. sold sums `qty` over live receipts whose `orderCode` carries the `DS-` prefix of 2.2.6. donated sums `qty` over live receipts with the `DN-` prefix plus `qty` over `delivered` distributions, mirroring the 2.4.11 rule so a discount listing later converted per 2.4.1 never miscounts
+    - `200`: `{ items }` with at most 50 rows and no pagination, the same exception 2.4.5 grants. Each item carries `rank` (1-based position in the array), `partnerId`, `name`, `imageUrl` resolved per 2.3, `soldItems`, `donatedItems` and `totalItems`. Ordered by `totalItems` descending, ties broken by `partnerId` ascending. Partners with no activity this month are left out
+- `GET /leaderboards/volunteers`: the top 50 volunteers of the current UTC month by items distributed (`leaderboard:browse`)
+    - sums `qty` over `delivered` distributions grouped by `volunteerId`, filtering `volunteerId IS NOT NULL`
+    - `200`: `{ items }`, same shape with `rank`, `volunteerId`, `name`, `imageUrl` and `deliveredItems`
+- `GET /leaderboards/consumers`: the top 50 consumers of the current UTC month by items bought (`leaderboard:browse`)
+    - sums `qty` over live receipts whose `orderCode` carries the `DS-` prefix, grouped by `consumerId`. Donation claims carry the `DN-` prefix, so they never appear on this board
+    - `200`: `{ items }`, same shape with `rank`, `consumerId`, `name`, `imageUrl` and `boughtItems`
+- Implementation decisions:
+    - Routes live in `src/api/leaderboards.ts` with tag `leaderboards`. The partner and consumer aggregates live in `src/db/queries/receipt.ts`, the volunteer aggregate in `src/db/queries/distribution.ts`
+    - The three routes need no new tables. Every figure is a live aggregate over `receipt` and `distribution` rows, following the 2.3 rule that derived aggregates are queried, not stored, so they cannot drift
+    - Soft deleted users are filtered out of every board. A user with no image returns `imageUrl: null`
+    - Each board reads the month's activity rows once: the volunteer and consumer boards run one grouped aggregate each, the partner board runs one grouped aggregate per source table batched together and merges the sums in JS, so a partner whose only activity is delivered distributions still ranks. There is no count query and no pagination
+    - All three routes only read, so they write no audit row and run no lazy expiry
+    - The boards are visible to any authenticated role, matching `GET /partners/:id/rating` of 2.4.13, and publish `name` and `imageUrl` the same way review authorship is published per 2.4.13
 
 ### 2.5 API Documentation
 
