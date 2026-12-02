@@ -1,4 +1,17 @@
-import { and, count, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
+import {
+    and,
+    asc,
+    count,
+    desc,
+    eq,
+    exists,
+    gte,
+    inArray,
+    isNotNull,
+    isNull,
+    lt,
+    sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -259,4 +272,40 @@ export async function cancelDistribution(
         return null;
     }
     return readDistributionById(db, id);
+}
+
+export type VolunteerLeaderboardRow = {
+    volunteerId: string;
+    name: string;
+    imageUrl: string | null;
+    deliveredItems: number;
+};
+
+export async function summarizeVolunteerLeaderboard(
+    db: Database,
+    window: { start: Date; end: Date },
+): Promise<VolunteerLeaderboardRow[]> {
+    const rows = await db
+        .select({
+            volunteerId: distribution.volunteerId,
+            name: user.name,
+            imageUrl: user.image,
+            deliveredItems: sql<number>`COALESCE(SUM(${distribution.qty}), 0)`,
+        })
+        .from(distribution)
+        .innerJoin(user, eq(distribution.volunteerId, user.id))
+        .where(
+            and(
+                eq(distribution.status, "delivered"),
+                isNull(distribution.deletedAt),
+                gte(distribution.deliveredAt, window.start),
+                lt(distribution.deliveredAt, window.end),
+                isNotNull(distribution.volunteerId),
+                isNull(user.deletedAt),
+            ),
+        )
+        .groupBy(distribution.volunteerId)
+        .orderBy(desc(sql`COALESCE(SUM(${distribution.qty}), 0)`), asc(distribution.volunteerId))
+        .limit(50);
+    return rows.map((row) => ({ ...row, volunteerId: row.volunteerId as string }));
 }

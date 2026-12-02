@@ -13,8 +13,10 @@ import {
     listMyDistributions,
     listOwnDistributions,
     pickupDistribution,
+    summarizeVolunteerLeaderboard,
 } from "./distribution";
 import { auditlog } from "@/db/schemas/auditlog";
+import { distribution } from "@/db/schemas/distribution";
 import { listing, listingInsertSchema } from "@/db/schemas/listing";
 import { user } from "@/db/schemas/user";
 
@@ -24,6 +26,8 @@ beforeAll(async () => {
 });
 
 const NOW = new Date("2026-06-01T10:00:00Z");
+
+const JUNE = { start: new Date("2026-06-01T00:00:00Z"), end: new Date("2026-07-01T00:00:00Z") };
 
 function audit(actorId: string, action: string) {
     return { actorId, action, resource: "distribution" };
@@ -373,5 +377,101 @@ describe("distributions", () => {
         expect((await listIncomingDistributions(db, recipientId)).total).toBe(1);
         expect((await listOwnDistributions(db, partnerId)).total).toBe(1);
         expect((await listMyDistributions(db, recipientId)).total).toBe(0);
+    });
+
+    it("summarizes the volunteer leaderboard over the given window", async () => {
+        const db = createDb(env.DB);
+        const { partnerId, recipientId } = await seedActors(db);
+        const listingId = await seedDonationListing(db, partnerId);
+        const seedVolunteer = async (image: string | null = null) => {
+            const id = crypto.randomUUID();
+            await db.insert(user).values({
+                id,
+                name: id,
+                email: `${id}@example.com`,
+                emailVerified: true,
+                role: "volunteer",
+                image,
+                createdAt: NOW,
+                updatedAt: NOW,
+            });
+            return id;
+        };
+        const volunteerA = await seedVolunteer();
+        const volunteerB = await seedVolunteer("https://storage.example.com/v.jpg");
+        const volunteerGone = await seedVolunteer();
+        const insertDist = (values: Record<string, unknown>) =>
+            db.insert(distribution).values({
+                id: crypto.randomUUID(),
+                listingId,
+                partnerId,
+                recipientId,
+                qty: 1,
+                status: "open",
+                createdAt: NOW,
+                ...values,
+            });
+        await insertDist({
+            volunteerId: volunteerA,
+            qty: 2,
+            status: "delivered",
+            deliveredAt: new Date("2026-06-02T00:00:00Z"),
+        });
+        await insertDist({
+            volunteerId: volunteerA,
+            qty: 3,
+            status: "delivered",
+            deliveredAt: new Date("2026-06-03T00:00:00Z"),
+        });
+        await insertDist({
+            volunteerId: volunteerB,
+            qty: 5,
+            status: "delivered",
+            deliveredAt: new Date("2026-06-04T00:00:00Z"),
+        });
+        await insertDist({
+            volunteerId: volunteerGone,
+            qty: 100,
+            status: "delivered",
+            deliveredAt: new Date("2026-06-04T00:00:00Z"),
+        });
+        await insertDist({ volunteerId: volunteerA, qty: 10, status: "accepted" });
+        await insertDist({
+            volunteerId: null,
+            qty: 10,
+            status: "delivered",
+            deliveredAt: new Date("2026-06-04T00:00:00Z"),
+        });
+        await insertDist({
+            volunteerId: volunteerA,
+            qty: 10,
+            status: "delivered",
+            deliveredAt: new Date("2026-07-01T00:00:00Z"),
+        });
+        await insertDist({
+            volunteerId: volunteerB,
+            qty: 10,
+            status: "delivered",
+            deliveredAt: new Date("2026-05-31T23:59:59Z"),
+        });
+        await db.update(user).set({ deletedAt: NOW }).where(eq(user.id, volunteerGone));
+
+        const rows = await summarizeVolunteerLeaderboard(db, JUNE);
+        const byId = new Map(rows.map((row) => [row.volunteerId, row]));
+        expect(byId.get(volunteerA)).toEqual({
+            volunteerId: volunteerA,
+            name: volunteerA,
+            imageUrl: null,
+            deliveredItems: 5,
+        });
+        expect(byId.get(volunteerB)).toEqual({
+            volunteerId: volunteerB,
+            name: volunteerB,
+            imageUrl: "https://storage.example.com/v.jpg",
+            deliveredItems: 5,
+        });
+        expect(byId.has(volunteerGone)).toBe(false);
+        const pair = rows.filter((row) => [volunteerA, volunteerB].includes(row.volunteerId));
+        expect(pair.map((row) => row.volunteerId)).toEqual([volunteerA, volunteerB].sort());
     });
 });
